@@ -1,14 +1,8 @@
 # CombatSolver 开发笔记
 
-## 多人 fork 1.0.8
+## 多人 fork
 
-多人搜索按实际终局资源比较已完成的胜利。未清场的后续伤害信用以尚未兑现的进展为限，阶段之后的胜利仅影响选路。固定候选宽度内保留至多两种不同的能力牌开局。106 血铁甲测试局面的旧版首选为直接攻击，本版首选恶魔形态，完整胜利线已用游戏原生动作回放。测试条件与结果见[测试矩阵](TEST_MATRIX.md)，玩家说明见[1.0.8 更新日志](releases/1.0.8-RELEASE_NOTES.md)。
-
-## 多人 fork 1.0.7
-
-本版基于官方 1.0.6。全队根捕获、玩家间效果与三周期建议已迁移至托管战斗内核。原生差分、六角色回放和历史复现范围见[合并归档](archive/strategy/upstream-106-preflight-20261201.md)。交付状态见[版本索引](releases/README.md)。
-
-这里只记录当前未发布的行为变化。发布定稿后将该批次完整移入历史卷。
+截至 2026-12-01，多人长线策略已随 1.0.8 发布。选路与铺垫保留规则见[开发归档](archive/development/multiplayer-108-20261201.md)，交付记录见[发布凭证](releases/1.0.8-PUBLISH.md)。1.0.7 迁移托管战斗内核的开发与验证记录见[官方 1.0.6 合并归档](archive/strategy/upstream-106-preflight-20261201.md)。
 
 1.0.6 的 Var0 精度导入修复、Wither 回合末扣血对齐与 12 张动态计算牌差值去重见[历史卷 39](archive/development/volume-39.md)，玩家说明见[1.0.6 更新日志](releases/1.0.6-RELEASE_NOTES.md)。
 
