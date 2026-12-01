@@ -1,8 +1,6 @@
 # Shared HP-loss incumbent pruning
 
-This single-player policy targets repeated work after an eligible complete victory is known: unavoidable early damage followed by safe turns, and fast victories rediscovered by portfolio members. The current source integrates upstream 3677d4ca (0.51.5). Targeted native checks and multiplayer isolation contracts pass. The earlier two-root solo comparison belongs to the 0.51.3 merge; this merge does not establish boss-route quality across encounters.
-
-The multiplayer fork keeps this policy only on the official single-player path. Multiplayer roots reject healing/growth certificates, and multiplayer policy and solvers do not reuse primary incumbent tables or bounds. Current ownership is in [the architecture map](../../ARCHITECTURE.md); current fork validation is in [the merge record](../../archive/strategy/upstream-0513-merge-20261113.md).
+This document records the single-player incumbent pruning policy and checks at upstream 0.51.5 (`3677d4ca`). The two-root solo comparison was run at 0.51.3. For the current single-player backend and separate multiplayer search, see the [architecture map](../../ARCHITECTURE.md) and [1.0.6 merge record](../../archive/strategy/upstream-106-preflight-20261201.md).
 
 ## Scope and safety
 

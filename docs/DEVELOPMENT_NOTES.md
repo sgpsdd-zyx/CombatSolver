@@ -1,8 +1,8 @@
 # CombatSolver 开发笔记
 
-## 多人分支开发中
+## 多人 fork 1.0.7
 
-正在将多人手动建议移植至官方 1.0.6 的托管战斗内核。已验证项目和环境见[合并预检](archive/strategy/upstream-106-preflight-20261201.md)，上一版见[多人 fork 版本索引](releases/README.md)。
+本版基于官方 1.0.6。全队根捕获、玩家间效果与三周期建议已迁移至托管战斗内核。原生差分、六角色回放和历史复现范围见[合并归档](archive/strategy/upstream-106-preflight-20261201.md)。交付状态见[版本索引](releases/README.md)。
 
 这里只记录当前未发布的行为变化。发布定稿后将该批次完整移入历史卷。
 
@@ -36,9 +36,9 @@
 
 0.51.5 的结算顺序与运行时交接修复见[历史卷 28](archive/development/volume-28.md)，玩家说明见[0.51.5 更新日志](releases/0.51.5-RELEASE_NOTES.md)。
 
-0.51.6 的社区 PR 整合与日志上传修复见[历史卷 29](archive/development/volume-29.md)，玩家说明见[0.51.6 更新日志](releases/0.51.6-RELEASE_NOTES.md)。
+0.51.6 的社区 PR 整合与日志上传修复见[历史卷 29](archive/development/volume-29.md)，玩家说明见[官方 0.51.6 更新日志](releases/upstream/0.51.6-RELEASE_NOTES.md)。
 
-0.51.7 的薄荷尖塔兼容与诊断取证修复见[历史卷 30](archive/development/volume-30.md)，玩家说明见[0.51.7 更新日志](releases/0.51.7-RELEASE_NOTES.md)。
+0.51.7 的薄荷尖塔兼容与诊断取证修复见[历史卷 30](archive/development/volume-30.md)，玩家说明见[官方 0.51.7 更新日志](releases/upstream/0.51.7-RELEASE_NOTES.md)。
 
 0.51.8 的治疗补丁启动修复见[历史卷 31](archive/development/volume-31.md)，玩家说明见[0.51.8 更新日志](releases/0.51.8-RELEASE_NOTES.md)。
 

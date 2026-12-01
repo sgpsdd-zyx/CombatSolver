@@ -1,4 +1,6 @@
 using CombatSolver;
+using CombatSolver.HotKernel;
+using CombatSolver.HotSearch;
 
 namespace OfflineSearchHarness;
 
@@ -41,9 +43,29 @@ internal static class MultiplayerQuotaContracts
         var unknownDamage = capped.Observe(Root(1, 50));
         check(unknownDamage.PaidDamage == 0 && unknownDamage.Progress(60, 6, 6) == 6,
             "recalculation_does_not_add_nonadditive_capped_progress");
+        var earlyPotion = new MultiplayerHotStep(new(HotAction.UsePotion(0)), [], null);
+        var boundary = new MultiplayerHotStep(default, [], earlyPotion);
+        var latePotion = new MultiplayerHotStep(new(HotAction.UsePotion(2)), [], boundary);
+        var tail = new MultiplayerHotStep(default, [], latePotion);
+        check(ReferenceEquals(MultiplayerHotSearch.SelectAdvice(tail, boundary, 5, false), latePotion)
+            && ReferenceEquals(MultiplayerHotSearch.SelectAdvice(tail, boundary, 1, false), boundary),
+            "stage_output_preserves_forced_slots_without_exposing_unneeded_actions");
+        var beforePotion = new MultiplayerHotStep(default, [], null);
+        var anyPotion = new MultiplayerHotStep(new(HotAction.UsePotion(1)), [], beforePotion);
+        check(ReferenceEquals(MultiplayerHotSearch.SelectAdvice(anyPotion, beforePotion, 0, true), anyPotion)
+            && ReferenceEquals(MultiplayerHotSearch.SelectAdvice(tail, boundary, 0, true), boundary),
+            "one_required_potion_can_precede_or_follow_the_stage");
         var quota = start with { TargetDamage = 20 };
         MultiplayerPlanValue Value(int hp, int progress) => new(true, false, false, hp, 80, 80 - hp,
             0, 100 - progress, 1, 2, 0, 0, progress, 3);
+        var paidInFull = Value(80, 20);
+        check(paidInFull.MeetsStageObjective(quota, 3) && !paidInFull.MeetsStageObjective(quota, 2),
+            "only_the_completed_stage_certifies_the_target");
+        check(!(Value(80, 10) with { UnattributedDamage = 30 }).MeetsStageObjective(quota, 3),
+            "shared_damage_does_not_certify_personal_contribution");
+        check((Value(80, 0) with { Won = true }).MeetsStageObjective(quota, 1)
+            && !(paidInFull with { Dead = true }).MeetsStageObjective(quota, 3),
+            "surviving_victory_can_certify_before_the_deadline");
         check(MultiplayerQuotaSelection.Cost(Value(80, 19), quota, 80, 80)
             < MultiplayerQuotaSelection.Cost(Value(70, 20), quota, 80, 80), "no_last_damage_point_health_cliff");
     }

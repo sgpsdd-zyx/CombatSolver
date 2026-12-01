@@ -139,7 +139,7 @@ B的低工作量格仍登记 `Beam12 / 350节点 / 3000ms / DOP1 / H14`，只作
 | 当前入口 | 可复用 | 必须补齐/限制 |
 | --- | --- | --- |
 | [OfflineCombat](../../../../tools/search/OfflineSearchHarness/OfflineCombat.cs) | 原生对象图、房间和玩家回合启动 | 当前多人合同只创建两名同角色玩家，经单人传输启动；需明确全队配置、原生人数缩放及每轨迹完整复位，不能称真实网络。 |
-| [MultiplayerStartContracts](../../../../tools/search/OfflineSearchHarness/MultiplayerStartContracts.cs) | 实际按钮与 `RequestSearch`、等待队列、主/客本机身份合同 | 目前有渲染/传输/录像替身，只证明启动边界。需可重复调用的测试会话驱动和建议读取；动作匹配优先复用已有Runtime helper，一次战斗内只Begin一次。 |
+| [MultiplayerStartContracts](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/tools/search/OfflineSearchHarness/MultiplayerStartContracts.cs) | 实际按钮与 `RequestSearch`、等待队列、主/客本机身份合同 | 目前有渲染/传输/录像替身，只证明启动边界。需可重复调用的测试会话驱动和建议读取；动作匹配优先复用已有Runtime helper，一次战斗内只Begin一次。 |
 | [CombatRootSnapshot](../../../../src/Runtime/CombatRootSnapshot.cs) | 主线程稳定根与全队冻结；已有观察账本 | `Capture`读取live战斗，没有可直接给任意影子状态重新建根的现成协议。首版从原生环境重捕获，不对未推进的live对象“重算”。 |
 | [ScenarioBuilder](../../../../src/Testing/Host/UnattendedTestRunner.ScenarioBuilder.cs) 与[原生共享伤害合同](../../../../src/Testing/Contracts/Multiplayer/UnattendedTestRunner.MultiplayerSharedDamage.cs) | 无头原生双方模型、完整状态差分、下一回合和ready撤销 | 需要独立多人实验请求、逐玩家选择/动作驱动和真实团队结束判定。复用单步执行原语，不移植单人自动重算/续用流程；队友入队身份须单独核对。 |
 | [随机场景](../../../GENERATED_COMBAT_SCENARIOS.md) | 复用每角色配置解析、来源记录及独立生成RNG | 可把两份纯配置注入同一个新建全队RunState；不能合并两场已启动跑局的对象/牌堆/RNG，也不能调用单人注入后的资格断言来冒充多人支持。 |

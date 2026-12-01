@@ -66,7 +66,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
         result.AdvisoryPlannedContribution = value.Progress;
         result.AdvisorySharedDamageCredit = _advisor.CreditSharedDamage
             ? (_objective.ObservedUnattributedDamage + (double)value.UnattributedDamage) / _objective.ParticipantCount : 0;
-        result.AdvisoryObjectiveWitness = value.Comparable && (value.Won || Scored(value) >= _objective.TargetDamage);
+        result.AdvisoryObjectiveWitness = value.MeetsStageObjective(_objective, route.ComparisonCycle);
         result.AdvisoryQuotaFrontierCount = route.FrontierSize;
         result.AdvisorySearchedEnemyCycles = route.DeepestCycle;
         result.ReplayedAdviceActions = _replayed;
@@ -148,8 +148,35 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
         var best = finals[0];
         var observed = AtDepth(best, depth);
         // Later conditional actions inform ranking. Only the selected stage is presented as advice.
-        var advice = observed?.Path ?? best.Path;
+        var advice = SelectAdvice(best.Path, observed?.Path, required,
+            policy.PotionPolicy == SolverPotionPolicy.RequireAtLeastOne && previouslyUsedPotions == 0);
         return new(best, advice, depth, _deepest, _expanded, _transitions, finals.Count, _clock.Elapsed);
+    }
+
+    internal static MultiplayerHotStep? SelectAdvice(MultiplayerHotStep? final, MultiplayerHotStep? stage,
+        uint requiredSlots, bool requirePotion)
+    {
+        if (stage == null || (requiredSlots == 0 && !requirePotion)) return stage ?? final;
+        var missingSlots = requiredSlots;
+        for (var step = stage; step != null; step = step.Previous)
+        {
+            if (step.Move.Action.Kind != HotActionKind.UsePotion) continue;
+            missingSlots &= ~(1u << step.Move.Action.SlotOrHandIdx);
+            requirePotion = false;
+        }
+        if (missingSlots == 0 && !requirePotion) return stage;
+
+        // Include only the necessary suffix when the selected route fulfils a directive after the stage.
+        var suffix = new Stack<MultiplayerHotStep>();
+        for (var step = final; step != null && !ReferenceEquals(step, stage); step = step.Previous)
+            suffix.Push(step);
+        foreach (var step in suffix)
+        {
+            if (step.Move.Action.Kind != HotActionKind.UsePotion) continue;
+            missingSlots &= ~(1u << step.Move.Action.SlotOrHandIdx);
+            if (missingSlots == 0) return step;
+        }
+        throw new InvalidOperationException("Selected multiplayer route did not fulfil its potion directives.");
     }
 
     private bool Eligible(MultiplayerHotCandidate node, uint required) =>

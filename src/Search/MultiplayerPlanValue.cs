@@ -8,6 +8,9 @@ internal readonly record struct MultiplayerPlanValue(bool Comparable, bool Won, 
     public long TotalDamage { get; init; }
     public long UnattributedDamage { get; init; }
 
+    public bool MeetsStageObjective(MultiplayerContributionObjective objective, int comparisonCycle)
+        => Comparable && !Dead && (Won || comparisonCycle == objective.RemainingCycles && Progress >= objective.TargetDamage);
+
     public int HealthCost(int rootHp, int rootMaxHp)
         => Math.Max(0, rootHp - Hp) + Math.Max(0, rootMaxHp - MaxHp);
 }

@@ -1,10 +1,10 @@
 # CombatSolver 测试入口
 
-多人离线入口为 `OfflineSearchHarness --verify-hot-team`。双人原生局面覆盖箭矢归属、群攻、队友额外回合、跨角色用药及本机选路。范围与本轮执行结果见[合并预检](archive/strategy/upstream-106-preflight-20261201.md)。
+多人离线入口为 `OfflineSearchHarness --verify-hot-team`。双人原生局面覆盖箭矢归属、群攻、队友额外回合、跨角色用药及本机选路。范围与本轮执行结果见[合并与验证记录](archive/strategy/upstream-106-preflight-20261201.md)。
 
 ## 多人 0.114 原生对照
 
-本轮通过的游戏宿主场景包括 `MULTIPLAYER-TOASTY-CONTROLS`、`MULTIPLAYER-ARROW-OWNERSHIP`、`MULTIPLAYER-SHARED-DAMAGE`、`MULTIPLAYER-RELIC-OWNERSHIP` 、`MULTIPLAYER-RELIC-EXTRA-TURN-SOURCE`、标准与恐惧模式 `MULTIPLAYER-MODE-MOVES` 及 `MULTIPLAYER-TARGETED-MOVES`。额外回合覆盖仅队友、仅本机和双方参加三种情况。离线 `--verify-hot-team-block` 用本机与队友不同的敏捷值和队友脆弱对照三张格挡牌。`--verify-hot-team-powers` 逐步核对拦截后的受击、跨玩家生成灵魂与能力牌复制。`--verify-hot-team-resources` 对照金币、最大生命、队友死亡、复活和监听恢复。历史单人验证按各自版本列在下方。
+本轮通过的游戏宿主场景包括 `MULTIPLAYER-TOASTY-CONTROLS`、`MULTIPLAYER-ARROW-OWNERSHIP`、`MULTIPLAYER-SHARED-DAMAGE`、`MULTIPLAYER-RELIC-OWNERSHIP`、`MULTIPLAYER-RELIC-EXTRA-TURN-SOURCE`、标准与恐惧模式 `MULTIPLAYER-MODE-MOVES` 及 `MULTIPLAYER-TARGETED-MOVES`。额外回合覆盖仅队友、仅本机和双方参加三种情况。离线 `--verify-hot-team-block` 用本机与队友不同的敏捷值和队友脆弱对照三张格挡牌。`--verify-hot-team-powers` 逐步核对拦截后的受击、跨玩家生成灵魂与能力牌复制。`--verify-hot-team-resources` 对照金币、最大生命、队友死亡、复活和监听恢复。历史单人验证按各自版本列在下方。
 
 ## 1.0.6 Var0 精度导入、Wither 扣血与 12 张动态计算牌差值去重
 

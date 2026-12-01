@@ -39,7 +39,7 @@ Pro 给出的宽度 1 反例中，四条零药路线在输出上优于第五条�
 
 当唯一浅候选被删掉，共同周期可以由 1 变成 2。旧周期下被裁掉的另一条路线，却没有机会参加新周期比较。Pro 的 A/B/C/D/S 例子展示排名翻转，加入 X 后展示被删除候选在新目标下优于最终选中者。该例所有候选均存活、非胜利且没有外部选择边界，未依赖特殊终局语义。
 
-[预算中断时加入上一层候选](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.Phases.cs#L2067)允许混合深度输入，因此不能假定最终池总是同深度。已有[共同周期合同](../../../../tools/search/OfflineSearchHarness/MultiplayerEvaluationContracts.cs#L45)验证 `RankFinal` 和固定比较器，未贯穿这两次排序及中间过滤。
+[预算中断时加入上一层候选](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.Phases.cs#L2067)允许混合深度输入，因此不能假定最终池总是同深度。已有[共同周期合同](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/tools/search/OfflineSearchHarness/MultiplayerEvaluationContracts.cs#L45)验证 `RankFinal` 和固定比较器，未贯穿这两次排序及中间过滤。
 
 后续应在资格池上创建一次上下文，贯通本次截断、选择和结果周期元数据；下一次候选批次仍可以选择新的共同周期。不能把整场搜索永久锁在第 1 周期。
 
