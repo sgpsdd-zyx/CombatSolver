@@ -72,7 +72,7 @@ internal sealed partial class UnattendedTestRunner
                 await runner.AssertMultiplayerRelicExtraTurnSourceAsync(combatState);
                 return Observation(combatEnded: false);
             }
-            if (request.ScenarioId == "MULTIPLAYER-MODE-MOVES")
+            if (request.ScenarioId is "MULTIPLAYER-MODE-MOVES" or "MULTIPLAYER-TARGETED-MOVES")
             {
                 await runner.AssertMultiplayerModeMovesAsync(combatState);
                 return Observation(combatEnded: false);

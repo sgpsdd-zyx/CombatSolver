@@ -1980,7 +1980,10 @@ internal static class HotRegentNecro
             case HotPowerId.RoyaltiesPower:
             {
                 if (hook == HotHookMask.AfterCombatEnd && ownerSlot == 0 && amount > 0)
-                    s.Gold += amount;
+                {
+                    if (scratch.Team is { } team) team.GainGold(scratch, amount);
+                    else s.Gold += amount;
+                }
                 return true;
             }
 
@@ -3018,7 +3021,7 @@ internal static class HotRegentNecro
         int count,
         HotPileKind dstPile,
         int dstOffset,
-        bool upgraded)
+        bool upgraded, int? creatorSeat = null)
     {
         if (count <= 0)
             return;
@@ -3026,7 +3029,7 @@ internal static class HotRegentNecro
         if (soulId == 0)
             return;
         for (int i = 0; i < count && !scratch.NeedsChoice && !HotCombatEngine.IsOverOrEnding(in s); i++)
-            HotCombatEngine.AddGeneratedFixedCard(ref s, ref cold, rules, scratch, soulId, dstPile, dstOffset, upgraded, createdByPlayer: true);
+            HotCombatEngine.AddGeneratedFixedCard(ref s, ref cold, rules, scratch, soulId, dstPile, dstOffset, upgraded, createdByPlayer: true, creatorSeat);
     }
 
     private static void TransformCardAt(

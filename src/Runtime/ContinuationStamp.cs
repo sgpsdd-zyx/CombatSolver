@@ -79,6 +79,7 @@ internal sealed record ContinuationStamp(string StateText)
             var cold = branch == null ? member.Combat.RootCold : branch.Cold(iSeat);
             text.Append("|member=").Append(member.NetId).Append('/').Append(branch?.Ready(iSeat) ?? member.ReadyToEndTurn)
                 .Append('/').Append(branch?.Extra(iSeat) ?? root.ExtraTurnPlayers.Contains(member.NetId)).Append('/');
+            text.Append((state.CombatFlags & HotCombatFlags.PlayerHooksActive) != 0).Append('/');
             foreach (byte slot in member.AllySlots) text.Append(slot).Append(',');
             text.Append('|').Append(HotContinuationStamp.CaptureFromHot(in state, cold, member.Combat.Rules));
             text.Append("|appliers=");
@@ -88,7 +89,10 @@ internal sealed record ContinuationStamp(string StateText)
             {
                 ref var power = ref state.Powers[i];
                 text.Append(power.OwnerSlot).Append('/').Append(member.Combat.Rules.Powers[power.PowerDefId].Entry)
-                    .Append('/').Append(power.ApplierSlot).Append('/').Append(power.TargetSlot).Append(',');
+                    .Append('/').Append(power.ApplierSlot).Append('/').Append(power.TargetSlot);
+                if (member.Combat.Rules.Powers[power.PowerDefId].PowerId is HotPowerId.ImitationLearningPower or HotPowerId.PossessStrengthPower or HotPowerId.PossessSpeedPower)
+                    text.Append('/').Append(power.Aux0);
+                text.Append(',');
             }
         }
         foreach (var entry in (branch?.ImpaledTails ?? root.ImpaledTails).OrderBy(e => e.Key.Seat).ThenBy(e => e.Key.Enemy))

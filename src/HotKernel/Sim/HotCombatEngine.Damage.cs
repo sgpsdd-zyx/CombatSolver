@@ -178,6 +178,8 @@ internal static partial class HotCombatEngine
                 block *= mulArgs.DecimalMultiplier;
         }
 
+        if (scratch.Team is { } team && targetSlot is >= 3 and < (3 + HotLimits.MaxEnemies) && isCardBlock && !isUnpowered)
+            block = Math.Min(block, SettlementCeilingDecimal) * team.Root.EnemyBlockMultiplier;
         return Math.Max(0m, block);
     }
 
@@ -1273,6 +1275,12 @@ internal static partial class HotCombatEngine
             modified = Math.Max(0, modArgs.HealAmount);
         }
 
+        if (scratch.Team != null && targetSlot == 0 && modified > 0 && s.Player.CurrentHp <= 0 && s.Player.MaxHp > 0)
+        {
+            s.Player.Flags |= HotCreatureFlags.Alive;
+            s.CombatFlags |= HotCombatFlags.PlayerHooksActive;
+            s.ActiveHookMask = RecomputeActiveHookMask(in s, rules);
+        }
         int healed = HealCreature(ref s, targetSlot, modified);
         if (healed > 0 && (s.ActiveHookMask & (ulong)HotHookMask.AfterHeal) != 0)
         {

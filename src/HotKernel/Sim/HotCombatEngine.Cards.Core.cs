@@ -2608,7 +2608,8 @@ internal static partial class HotCombatEngine
                 if (shouldTriggerFatal && !scratch.NeedsChoice && (s.Enemies[targetEnemySlot].Vital.Flags & HotCreatureFlags.Alive) == 0)
                 {
                     int gold = GetNamedVarInt(in playedCard, def, "Gold", magic > 0 ? magic : 20);
-                    s.Gold += gold;
+                    if (scratch.Team is { } team) team.GainGold(scratch, gold);
+                    else s.Gold += gold;
                     if ((s.Player.Flags & HotCreatureFlags.Alive) != 0)
                     {
                         s.Growth[0]++;

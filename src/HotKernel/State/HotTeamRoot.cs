@@ -6,10 +6,11 @@ internal sealed record HotTeamMemberRoot(ulong NetId, HotRootBundle Combat,
 // A participant owns a complete hot player state, including their private generation RNG.
 // Slots in the shared enemy roster have the same order in every participant's import.
 internal sealed class HotTeamRoot(int localIndex, HotTeamMemberRoot[] members, ulong[] extraTurnPlayers,
-    IReadOnlyDictionary<(int Seat, uint Enemy), byte[]> impaledTails)
+    IReadOnlyDictionary<(int Seat, uint Enemy), byte[]> impaledTails, decimal enemyBlockMultiplier)
 {
     internal IReadOnlyDictionary<(int Seat, uint Enemy), byte[]> ImpaledTails { get; } = impaledTails;
     public int LocalIndex { get; } = localIndex;
+    public decimal EnemyBlockMultiplier { get; } = enemyBlockMultiplier;
     public IReadOnlyList<HotTeamMemberRoot> Members { get; } = Array.AsReadOnly(members);
     public IReadOnlyList<ulong> ExtraTurnPlayers { get; } = Array.AsReadOnly(extraTurnPlayers);
 

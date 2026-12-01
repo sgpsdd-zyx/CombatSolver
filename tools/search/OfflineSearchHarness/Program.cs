@@ -30,7 +30,14 @@ internal static class Program
         if (rawArgs is ["--multiplayer-strategy-contracts"] or ["--multiplayer-review-contracts", "quota-contracts"])
             return MultiplayerQuotaContracts.Run();
         if (rawArgs.Length > 0 && rawArgs[0].StartsWith("--multiplayer-", StringComparison.Ordinal))
-            throw new ArgumentException("Legacy 0.113 fixtures require the v0.51.7 source. For 0.114 use --verify-hot-team or --multiplayer-strategy-contracts, or the game-hosted multiplayer scenarios in docs/TEST_MATRIX.md.");
+        {
+            Console.Error.WriteLine("Legacy 0.113 fixtures require the v0.51.7 source. For 0.114 see the current multiplayer commands in --help and the game-hosted scenarios in docs/TEST_MATRIX.md.");
+            return 2;
+        }
+        if (rawArgs is ["--verify-hot-team-resources"])
+            return HotTeamChecks.Run(resourcesOnly: true);
+        if (rawArgs is ["--verify-hot-team-powers"])
+            return HotTeamChecks.Run(powersOnly: true);
         if (rawArgs is ["--verify-hot-team-block"])
             return HotTeamChecks.Run(supportOnly: true);
         if (rawArgs is ["--verify-hot-team"])

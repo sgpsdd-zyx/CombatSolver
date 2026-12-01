@@ -349,6 +349,7 @@ internal sealed class HotRelicDef
     public required bool CanHealPlayer { get; init; }
     public required bool CanGenerateUnknown { get; init; }
     public HotRelicSpecialKind SpecialKind { get; init; }
+    public decimal GoldMultiplier { get; init; } = 1m;
     public short PrimaryValue { get; init; }
     public short SecondaryValue { get; init; }
 }

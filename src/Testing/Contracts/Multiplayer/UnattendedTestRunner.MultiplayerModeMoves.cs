@@ -16,12 +16,11 @@ internal sealed partial class UnattendedTestRunner
         Player local = LocalContext.GetMe(combat) ?? throw new InvalidOperationException("Missing local player.");
         if (combat.Players.Count != 2) throw new InvalidOperationException("Expected two players.");
         List<object> results = [];
-        foreach (var (monsterId, moveId) in new[]
-        {
-            ("SoulFysh", "BECKON_MOVE"),
-            ("Aeonglass", "INCREASING_INTENSITY_MOVE"),
-            ("LagavulinMatriarch", "SOUL_SIPHON_MOVE"),
-        })
+        bool targeted = _request.ScenarioId == "MULTIPLAYER-TARGETED-MOVES";
+        (string, string)[] moves = targeted
+            ? [("GremlinMerc", "HEHE_MOVE"), ("TheLost", "DEBILITATING_SMOG"), ("TheForgotten", "MIASMA")]
+            : [("SoulFysh", "BECKON_MOVE"), ("Aeonglass", "INCREASING_INTENSITY_MOVE"), ("LagavulinMatriarch", "SOUL_SIPHON_MOVE")];
+        foreach (var (monsterId, moveId) in moves)
         {
             await EnsureMonsterExistsAsync(combat, monsterId, null);
             foreach (Player player in combat.Players)
@@ -35,6 +34,28 @@ internal sealed partial class UnattendedTestRunner
             foreach (PowerModel power in combat.Creatures.SelectMany(creature => creature.Powers).ToArray())
                 await PowerCmd.Remove(power);
             var enemy = combat.Enemies.Single(creature => creature.Monster?.GetType().Name == monsterId);
+            if (targeted)
+            {
+                var context = new MegaCrit.Sts2.Core.GameActions.Multiplayer.ThrowingPlayerChoiceContext();
+                if (monsterId == "GremlinMerc")
+                {
+                    foreach (Player player in combat.Players)
+                    {
+                        player.Gold = player == local ? 17 : 6;
+                        var power = ModelDb.Power<MegaCrit.Sts2.Core.Models.Powers.ThieveryPower>().ToMutable();
+                        power.Target = player.Creature;
+                        await PowerCmd.Apply(context, power, enemy, 8, enemy, null);
+                    }
+                }
+                else
+                {
+                    await PowerCmd.Apply<MegaCrit.Sts2.Core.Models.Powers.ArtifactPower>(context, local.Creature, 1, local.Creature, null);
+                    if (monsterId == "TheLost")
+                        await PowerCmd.Apply<MegaCrit.Sts2.Core.Models.Powers.PossessStrengthPower>(context, enemy, 1, enemy, null);
+                    else
+                        await PowerCmd.Apply<MegaCrit.Sts2.Core.Models.Powers.PossessSpeedPower>(context, enemy, 1, enemy, null);
+                }
+            }
             var monster = enemy.Monster!;
             var machine = monster.MoveStateMachine ?? throw new InvalidOperationException("Missing monster machine.");
             monster.SetMoveImmediate((MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine.MoveState)machine.States[moveId], true);

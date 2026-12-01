@@ -43,6 +43,8 @@ internal sealed partial class HotTeamBranch
     {
         ref var state = ref State(seat);
         state.Energy = state.Stars = 0;
+        if (state.CurrentSide == HotCombatSide.Player) _ready[seat] = true;
+        RemoveCoverFromDeadSeat(seat);
         if (_activeItemSeat != seat && state.PlayCount == 0) RemoveDeadMemberCards(seat);
     }
 
@@ -155,11 +157,26 @@ internal sealed partial class HotTeamBranch
     {
         ref var source = ref State(from);
         ref var target = ref State(to);
+        // Each view captures the native possessed-stat dictionary entry for its own creature.
+        Span<(int Strength, int Dexterity)> debts = stackalloc (int, int)[HotLimits.MaxEnemies];
+        debts.Clear();
+        var catalog = Rules(to).Powers;
+        for (int i = 0; i < target.PowerCount; i++)
+        {
+            ref readonly var power = ref target.Powers[i];
+            if (!IsEnemy(power.OwnerSlot)) continue;
+            int index = power.OwnerSlot - 3;
+            if (target.Enemies[index].Vital.CombatId != source.Enemies[index].Vital.CombatId) continue;
+            if (catalog[power.PowerDefId].PowerId == HotPowerId.PossessStrengthPower) debts[index].Strength = power.Aux0;
+            if (catalog[power.PowerDefId].PowerId == HotPowerId.PossessSpeedPower) debts[index].Dexterity = power.Aux0;
+        }
         target.Enemies = source.Enemies;
         target.EnemyCount = source.EnemyCount;
         target.ActiveEnemyRoster = source.ActiveEnemyRoster;
         target.RosterCount = source.RosterCount;
         target.NextCreatureId = source.NextCreatureId;
+        target.OutstandingStolenGold = source.OutstandingStolenGold;
+        target.OutstandingStolenCards = source.OutstandingStolenCards;
         target.RoundNumber = source.RoundNumber;
         target.CurrentSide = source.CurrentSide;
         target.ShuffleEventCount = source.ShuffleEventCount;
@@ -178,6 +195,8 @@ internal sealed partial class HotTeamBranch
             if (!IsEnemy(power.OwnerSlot)) continue;
             if (count == HotLimits.MaxPowers)
                 throw new HotCapacityExceededException("Cannot fit the shared enemy powers in the participant state.");
+            if (catalog[power.PowerDefId].PowerId == HotPowerId.PossessStrengthPower) power.Aux0 = debts[power.OwnerSlot - 3].Strength;
+            if (catalog[power.PowerDefId].PowerId == HotPowerId.PossessSpeedPower) power.Aux0 = debts[power.OwnerSlot - 3].Dexterity;
             power.ApplierSlot = TranslateSlot(from, to, power.ApplierSlot);
             power.TargetSlot = TranslateSlot(from, to, power.TargetSlot);
             target.Powers[count++] = power;

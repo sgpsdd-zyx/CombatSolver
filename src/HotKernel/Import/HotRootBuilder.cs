@@ -207,8 +207,11 @@ internal static partial class HotRootBuilder
                     .Select(arrow => checked((byte)HotImportSupport.ArrowSlotIndex(arrows, arrow))).ToArray());
             }
         }
+        int count = state.RunState.Players.Count;
+        decimal blockMultiplier = count <= 2 ? count :
+            count * MultiplayerScalingModel.GetMultiplayerScaling(state.Encounter, state.RunState.CurrentActIndex);
         return new HotTeamRoot(localIndex, members,
-            CombatManager.Instance.PlayersTakingExtraTurn.Select(member => member.NetId).ToArray(), tails);
+            CombatManager.Instance.PlayersTakingExtraTurn.Select(member => member.NetId).ToArray(), tails, blockMultiplier);
     }
 
     private static BuilderContext CreateBuilder()
@@ -1394,6 +1397,9 @@ internal static partial class HotRootBuilder
 
         switch (power)
         {
+            case ImitationLearningPower learning when teamMember != null:
+                aux0 = creatureToOwnerSlot[learning.PlayerTarget.Creature];
+                break;
             case SurroundedPower surrounded:
                 aux0 = (int)surrounded.Facing;
                 break;
@@ -2951,6 +2957,7 @@ internal static partial class HotRootBuilder
                 IsTracked = isTracked,
                 CanHealPlayer = ce.CanHealPlayer,
                 CanGenerateUnknown = ce.CanGenerateUnknown,
+                GoldMultiplier = relic is BowlerHat ? relic.DynamicVars["GoldIncrease"].BaseValue : 1m,
                 SpecialKind = special,
                 PrimaryValue = primaryVal,
                 SecondaryValue = secondaryVal,

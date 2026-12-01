@@ -613,6 +613,8 @@ internal static partial class HotCombatEngine
             int curPlayIdx = FindCardIndexByUid(in s, HotPileKind.Play, playCardUid);
             int curPlayOffset = curPlayIdx >= 0 ? curPlayIdx - s.PlayStart : playOffsetInPlay;
 
+            var learning = playIndex == 0 && cardDef.Type == CardType.Power && scratch.Team is { } observers
+                ? observers.CaptureImitations(scratch, in s.Cards[curPlayIdx], cold) : null;
             // RecordCardPlayStarted
             s.Counters[(int)HotCounterSlot.CardPlayStartsThisTurn]++;
             if (playIndex == 0)
@@ -821,6 +823,12 @@ internal static partial class HotCombatEngine
                 DispatchHooks(ref s, ref cold, rules, scratch, HotHookMask.AfterCardPlayed, ref afterArgs);
                 if (scratch.NeedsChoice)
                     return true;
+            }
+
+            if (learning != null)
+            {
+                scratch.Team!.PlayImitations(scratch, learning);
+                if (scratch.NeedsChoice) return true;
             }
 
             // Clear FirstPlayCardUid once the first melody play's AfterCardPlayed phase has completed
@@ -1572,14 +1580,14 @@ internal static partial class HotCombatEngine
         HotPileKind dstPile,
         int dstOffset = -1,
         bool upgraded = false,
-        bool createdByPlayer = true)
+        bool createdByPlayer = true, int? creatorSeat = null)
     {
         if (IsOverOrEnding(in s) || cardDefId == 0 || cardDefId >= rules.Cards.Length)
             return -1;
 
         HotCardDef def = rules.Cards[cardDefId];
         HotCard created = CreateFreshCard(ref s, def, upgraded);
-        return AddGeneratedCardInstance(ref s, ref cold, rules, scratch, in created, dstPile, dstOffset, createdByPlayer);
+        return AddGeneratedCardInstance(ref s, ref cold, rules, scratch, in created, dstPile, dstOffset, createdByPlayer, creatorSeat);
     }
 
     internal static int AddGeneratedCardInstance(
@@ -1590,7 +1598,7 @@ internal static partial class HotCombatEngine
         in HotCard card,
         HotPileKind dstPile,
         int dstOffset = -1,
-        bool createdByPlayer = true)
+        bool createdByPlayer = true, int? creatorSeat = null)
     {
         if (IsOverOrEnding(in s) || card.CardDefId == 0 || card.CardDefId >= rules.Cards.Length)
             return -1;
@@ -1645,7 +1653,7 @@ internal static partial class HotCombatEngine
         {
             HotHookArgs enterArgs = new()
             {
-                ActorSlot = createdByPlayer ? (byte)0 : (byte)0xFF,
+                ActorSlot = createdByPlayer ? (byte)0 : byte.MaxValue,
                 CardIdx = addedIdx,
                 CardUid = addedUid,
                 CardDefId = card.CardDefId,
@@ -1660,18 +1668,21 @@ internal static partial class HotCombatEngine
             ClearStaleHexedOnCardEnteredCombat(ref s, rules, addedIdx);
         ApplyCardLevelAfterCardEnteredCombat(ref s, ref cold, rules, addedUid);
 
-        if ((s.ActiveHookMask & (ulong)HotHookMask.AfterCardGenerated) != 0)
+        if (scratch.Team != null || (s.ActiveHookMask & (ulong)HotHookMask.AfterCardGenerated) != 0)
         {
             if ((uint)addedIdx >= (uint)s.TotalCardCount || s.Cards[addedIdx].CardUid != addedUid)
                 addedIdx = FindCardIndexByUidAnyPile(in s, addedUid);
             HotHookArgs genArgs = new()
             {
-                ActorSlot = createdByPlayer ? (byte)0 : (byte)0xFF,
+                ActorSlot = createdByPlayer ? scratch.Team?.CreatorSlot(scratch, creatorSeat) ?? (byte)0 : byte.MaxValue,
                 CardIdx = addedIdx,
                 CardUid = addedUid,
                 CardDefId = card.CardDefId,
             };
-            DispatchHooks(ref s, ref cold, rules, scratch, HotHookMask.AfterCardGenerated, ref genArgs);
+            if (scratch.Team is { } team && def.CardId == HotCustomCardId.Soul && createdByPlayer)
+                team.DispatchSoulGeneration(scratch, creatorSeat ?? scratch.TeamSeat, ref genArgs);
+            else
+                DispatchHooks(ref s, ref cold, rules, scratch, HotHookMask.AfterCardGenerated, ref genArgs);
             addedIdx = genArgs.CardIdx;
         }
 

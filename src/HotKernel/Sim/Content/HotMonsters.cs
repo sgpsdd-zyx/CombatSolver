@@ -604,6 +604,20 @@ internal static class HotMonsters
         HotExecScratch scratch,
         int powerIdx)
     {
+        if (scratch.Team is { } team)
+        {
+            byte owner = s.Powers[powerIdx].OwnerSlot;
+            ushort definition = s.Powers[powerIdx].PowerDefId;
+            team.ForEachLiving(scratch, (ref CombatHotState t, ref HotColdSidecar? c, HotRules r, HotExecScratch x) =>
+            {
+                int i = HotCombatEngine.FindPowerIndex(in t, owner, definition);
+                if (i < 0 || t.Powers[i].Aux0 >= 0) return;
+                int refund = -t.Powers[i].Aux0;
+                t.Powers[i].Aux0 = 0;
+                HotCombatEngine.ApplyPowerById(ref t, ref c, r, x, 0, byte.MaxValue, HotPowerId.StrengthPower, refund);
+            });
+            return;
+        }
         if ((uint)powerIdx < (uint)s.PowerCount && s.Powers[powerIdx].Aux0 < 0)
         {
             int refund = -s.Powers[powerIdx].Aux0;
@@ -619,6 +633,20 @@ internal static class HotMonsters
         HotExecScratch scratch,
         int powerIdx)
     {
+        if (scratch.Team is { } team)
+        {
+            byte owner = s.Powers[powerIdx].OwnerSlot;
+            ushort definition = s.Powers[powerIdx].PowerDefId;
+            team.ForEachLiving(scratch, (ref CombatHotState t, ref HotColdSidecar? c, HotRules r, HotExecScratch x) =>
+            {
+                int i = HotCombatEngine.FindPowerIndex(in t, owner, definition);
+                if (i < 0 || t.Powers[i].Aux0 >= 0) return;
+                int refund = -t.Powers[i].Aux0;
+                t.Powers[i].Aux0 = 0;
+                HotCombatEngine.ApplyPowerById(ref t, ref c, r, x, 0, byte.MaxValue, HotPowerId.DexterityPower, refund);
+            });
+            return;
+        }
         if ((uint)powerIdx < (uint)s.PowerCount && s.Powers[powerIdx].Aux0 < 0)
         {
             int refund = -s.Powers[powerIdx].Aux0;
@@ -655,7 +683,13 @@ internal static class HotMonsters
         }
 
         if (monsterId == HotMonsterId.ThievingHopper && string.Equals(moveId, "THIEVERY_MOVE", StringComparison.Ordinal))
-            ApplyThievingHopperStealCard(ref s, rules, dealerSlot);
+        {
+            if (scratch.Team is { } team)
+                team.ForEachLiving(scratch, (ref CombatHotState t, ref HotColdSidecar? c, HotRules r, HotExecScratch x) =>
+                    ApplyThievingHopperStealCard(ref t, r, dealerSlot));
+            else
+                ApplyThievingHopperStealCard(ref s, rules, dealerSlot);
+        }
     }
 
     private static void ApplyThievingHopperStealCard(
@@ -1582,11 +1616,7 @@ internal static class HotMonsters
                 if (moveId == "DEBILITATING_SMOG")
                 {
                     int strSteal = GetStaticInt(monsterDef, "DebilitatingSmogStrengthStealAmount", 2);
-                    int before = HotCombatEngine.GetPowerAmountById(in s, rules, 0, HotPowerId.StrengthPower);
-                    HotCombatEngine.ApplyPowerById(ref s, ref cold, rules, scratch, 0, dealerSlot, HotPowerId.StrengthPower, -strSteal);
-                    int applied = HotCombatEngine.GetPowerAmountById(in s, rules, 0, HotPowerId.StrengthPower) - before;
-                    if (applied < 0)
-                        RecordPossessedStatDelta(ref s, rules, dealerSlot, HotPowerId.PossessStrengthPower, applied);
+                    StealPlayerStat(ref s, ref cold, rules, scratch, dealerSlot, HotPowerId.StrengthPower, HotPowerId.PossessStrengthPower, strSteal);
                     ApplySelf(ref s, ref cold, rules, scratch, dealerSlot, HotPowerId.StrengthPower, strSteal);
                     return true;
                 }
@@ -1861,11 +1891,7 @@ internal static class HotMonsters
                 if (moveId == "MIASMA")
                 {
                     int dexSteal = GetStaticInt(monsterDef, "DebilitatingSmogDexStealAmount", 2);
-                    int beforePlayerDex = HotCombatEngine.GetPowerAmountById(in s, rules, 0, HotPowerId.DexterityPower);
-                    HotCombatEngine.ApplyPowerById(ref s, ref cold, rules, scratch, 0, dealerSlot, HotPowerId.DexterityPower, -dexSteal);
-                    int appliedPlayerDex = HotCombatEngine.GetPowerAmountById(in s, rules, 0, HotPowerId.DexterityPower) - beforePlayerDex;
-                    if (appliedPlayerDex < 0)
-                        RecordPossessedStatDelta(ref s, rules, dealerSlot, HotPowerId.PossessSpeedPower, appliedPlayerDex);
+                    StealPlayerStat(ref s, ref cold, rules, scratch, dealerSlot, HotPowerId.DexterityPower, HotPowerId.PossessSpeedPower, dexSteal);
 
                     GainMoveBlock(ref s, ref cold, rules, scratch, dealerSlot, 8);
 
@@ -2216,18 +2242,18 @@ internal static class HotMonsters
             case HotMonsterId.GremlinMerc:
                 if (moveId == "DOUBLE_SMASH_MOVE")
                 {
-                    if (!isBlitz) RecordThievery(ref s, rules, dealerSlot);
+                    if (!isBlitz) RecordThievery(ref s, rules, scratch, dealerSlot);
                     ApplyPlayerDebuff(ref s, ref cold, rules, scratch, dealerSlot, HotPowerId.WeakPower, 2);
                     return true;
                 }
                 if (moveId == "GIMME_MOVE")
                 {
-                    if (!isBlitz) RecordThievery(ref s, rules, dealerSlot);
+                    if (!isBlitz) RecordThievery(ref s, rules, scratch, dealerSlot);
                     return true;
                 }
                 if (moveId == "HEHE_MOVE")
                 {
-                    if (!isBlitz) RecordThievery(ref s, rules, dealerSlot);
+                    if (!isBlitz) RecordThievery(ref s, rules, scratch, dealerSlot);
                     ApplySelf(ref s, ref cold, rules, scratch, dealerSlot, HotPowerId.StrengthPower, 2);
                     return true;
                 }
@@ -2257,6 +2283,30 @@ internal static class HotMonsters
                 break;
 
             HotMonsterMoveEffect effect = effects[i];
+            if (scratch.Team is { } team && effect.Op is HotCardOpKind.ApplyPowerTarget or HotCardOpKind.LoseHp or HotCardOpKind.AddFixedCard)
+            {
+                team.ForEachLiving(scratch, ApplyToTarget);
+                if (scratch.NeedsChoice) return;
+                continue;
+            }
+
+            void ApplyToTarget(ref CombatHotState target, ref HotColdSidecar? sidecar, HotRules targetRules, HotExecScratch exec)
+            {
+                switch (effect.Op)
+                {
+                    case HotCardOpKind.ApplyPowerTarget:
+                        HotCombatEngine.ApplyPower(ref target, ref sidecar, targetRules, exec, 0, dealerSlot, effect.TargetDefId, effect.Amount);
+                        break;
+                    case HotCardOpKind.LoseHp:
+                        HotCombatEngine.DealDamage(ref target, ref sidecar, targetRules, exec, dealerSlot, 0, effect.Amount, false, true);
+                        break;
+                    case HotCardOpKind.AddFixedCard:
+                        for (int c = 0; c < effect.Amount && !exec.NeedsChoice; c++)
+                            HotCombatEngine.AddGeneratedFixedCard(ref target, ref sidecar, targetRules, exec, effect.TargetDefId,
+                                HotPileKind.Discard, -1, upgraded: false, createdByPlayer: false);
+                        break;
+                }
+            }
             switch (effect.Op)
             {
                 case HotCardOpKind.GainBlock:
@@ -2268,18 +2318,13 @@ internal static class HotMonsters
                 case HotCardOpKind.ApplyPowerSelf:
                     HotCombatEngine.ApplyPower(ref s, ref cold, rules, scratch, ownerSlot: dealerSlot, applierSlot: dealerSlot, powerDefId: effect.TargetDefId, amount: effect.Amount);
                     break;
-                case HotCardOpKind.ApplyPowerTarget:
-                    HotCombatEngine.ApplyPower(ref s, ref cold, rules, scratch, ownerSlot: 0, applierSlot: dealerSlot, powerDefId: effect.TargetDefId, amount: effect.Amount);
-                    break;
                 case HotCardOpKind.Heal:
                     HotCombatEngine.HealCreature(ref s, ref cold, rules, scratch, targetSlot: dealerSlot, amount: effect.Amount);
                     break;
+                case HotCardOpKind.ApplyPowerTarget:
                 case HotCardOpKind.LoseHp:
-                    HotCombatEngine.DealDamage(ref s, ref cold, rules, scratch, dealerSlot: dealerSlot, targetSlot: 0, baseDamage: effect.Amount, isPoweredAttack: false, isUnblockable: true);
-                    break;
                 case HotCardOpKind.AddFixedCard:
-                    for (int c = 0; c < effect.Amount; c++)
-                        HotCombatEngine.AddGeneratedFixedCard(ref s, ref cold, rules, scratch, effect.TargetDefId, HotPileKind.Discard, dstOffset: -1, upgraded: false, createdByPlayer: false);
+                    ApplyToTarget(ref s, ref cold, rules, scratch);
                     break;
             }
             if (scratch.NeedsChoice)
@@ -2612,8 +2657,24 @@ internal static class HotMonsters
         }
     }
 
-    private static void RecordThievery(ref CombatHotState s, HotRules rules, byte dealerSlot)
+    private static void RecordThievery(ref CombatHotState s, HotRules rules, HotExecScratch scratch, byte dealerSlot)
     {
+        if (scratch.Team is { } team)
+        {
+            team.ForEachLiving(scratch, (ref CombatHotState target, ref HotColdSidecar? c, HotRules r, HotExecScratch x) =>
+            {
+                for (int i = 0; i < target.PowerCount; i++)
+                {
+                    ref var power = ref target.Powers[i];
+                    if (power.OwnerSlot != dealerSlot || power.TargetSlot != 0 || r.Powers[power.PowerDefId].PowerId != HotPowerId.ThieveryPower) continue;
+                    int gold = Math.Min(power.Amount, target.Gold);
+                    power.Aux0 += gold;
+                    target.OutstandingStolenGold += gold;
+                    target.Gold -= gold;
+                }
+            });
+            return;
+        }
         if ((s.Player.Flags & HotCreatureFlags.Alive) == 0)
             return;
 
@@ -2785,6 +2846,23 @@ internal static class HotMonsters
 
         HotCombatEngine.AddPowerInstance(ref s, rules, ownerSlot: 0, applierSlot: dealerSlot, powerDefId: shrinkDefId, amount: -1);
         s.ActiveHookMask |= (ulong)rules.Powers[shrinkDefId].HookMask;
+    }
+
+    private static void StealPlayerStat(ref CombatHotState s, ref HotColdSidecar? cold, HotRules rules, HotExecScratch scratch,
+        byte dealer, HotPowerId stat, HotPowerId possession, int amount)
+    {
+        if (scratch.Team is { } team)
+            team.ForEachLiving(scratch, Apply);
+        else
+            Apply(ref s, ref cold, rules, scratch);
+
+        void Apply(ref CombatHotState t, ref HotColdSidecar? c, HotRules r, HotExecScratch x)
+        {
+            int before = HotCombatEngine.GetPowerAmountById(in t, r, 0, stat);
+            HotCombatEngine.ApplyPowerById(ref t, ref c, r, x, 0, dealer, stat, -amount);
+            int change = HotCombatEngine.GetPowerAmountById(in t, r, 0, stat) - before;
+            if (change < 0) RecordPossessedStatDelta(ref t, r, dealer, possession, change);
+        }
     }
 
     private static void RecordPossessedStatDelta(
@@ -3241,7 +3319,7 @@ internal static class HotMonsters
         for (int i = 0; i < powerCount; i++)
         {
             if (s.Powers[i].OwnerSlot == deadSlot
-                && s.Powers[i].PowerDefId == thieveryDefId
+                && (s.Powers[i].PowerDefId == thieveryDefId || rules.IsTeamMember && rules.Powers[s.Powers[i].PowerDefId].PowerId == HotPowerId.ThieveryPower)
                 && s.Powers[i].Amount > 0)
             {
                 int stolenGold = s.Powers[i].Aux0;
@@ -3253,7 +3331,7 @@ internal static class HotMonsters
                     powerDefId: heistDefId,
                     amount: stolenGold);
                 if (addedIdx >= 0)
-                    s.Powers[addedIdx].TargetSlot = 0;
+                    s.Powers[addedIdx].TargetSlot = rules.IsTeamMember ? s.Powers[i].TargetSlot : (byte)0;
             }
         }
     }

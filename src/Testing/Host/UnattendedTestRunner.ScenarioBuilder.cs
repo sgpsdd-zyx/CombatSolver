@@ -197,7 +197,7 @@ internal sealed partial class UnattendedTestRunner
             }
             else if (request.ScenarioId is "MULTIPLAYER-RELIC-OWNERSHIP" or "MULTIPLAYER-RELIC-EXTRA-TURN-SOURCE"
                 or "MULTIPLAYER-SHARED-DAMAGE" or "MULTIPLAYER-ARROW-OWNERSHIP"
-                or "MULTIPLAYER-MODE-MOVES" or MultiplayerExperimentSpec.ScenarioId
+                or "MULTIPLAYER-MODE-MOVES" or "MULTIPLAYER-TARGETED-MOVES" or MultiplayerExperimentSpec.ScenarioId
                 or MultiplayerTurnSetupScenario or MultiplayerTurnSetupControlsScenario)
             {
                 var unlocks = SaveManager.Instance.GenerateUnlockStateFromProgress();

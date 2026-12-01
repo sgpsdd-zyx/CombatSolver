@@ -943,6 +943,12 @@ internal static partial class HotCombatEngine
 
         switch (powerId)
         {
+            case HotPowerId.CoveredPower when scratch.Team != null && args.TargetSlot == ownerSlot:
+                args.DecimalMultiplier = 0m;
+                break;
+            case HotPowerId.InterceptPower when scratch.Team is { } team && args.TargetSlot == ownerSlot:
+                args.DecimalMultiplier *= 1 + team.CountCovered(scratch.TeamSeat);
+                break;
             case HotPowerId.WeakPower:
                 if (args.ActorSlot == ownerSlot && amount > 0)
                 {
@@ -2899,6 +2905,14 @@ internal static partial class HotCombatEngine
         int amount,
         ref HotHookArgs args)
     {
+        if (scratch.Team != null && args.Side == HotCombatSide.Enemy
+            && powerId is HotPowerId.CoveredPower or HotPowerId.InterceptPower)
+        {
+            RemovePowerAt(ref s, powerIdx);
+            s.ActiveHookMask = RecomputeActiveHookMask(in s, rules);
+            return;
+        }
+
         if (powerId is HotPowerId.IntangiblePower or HotPowerId.NoBlockPower or HotPowerId.ColossusPower)
         {
             if (args.Side == HotCombatSide.Enemy)

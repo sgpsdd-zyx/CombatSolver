@@ -25,7 +25,7 @@ namespace OfflineSearchHarness;
 
 internal static class HotTeamChecks
 {
-    public static int Run(bool supportOnly = false)
+    public static int Run(bool supportOnly = false, bool powersOnly = false, bool resourcesOnly = false)
     {
         var loop = new MainLoopContext();
         var workspace = Path.Combine(Directory.GetCurrentDirectory(), ".local", "offline-harness", "hot-team");
@@ -37,6 +37,18 @@ internal static class HotTeamChecks
                 TimeSpan.FromSeconds(30), "enter two-Fool combat");
             var combat = OfflineCombat.WaitForPlayableCombat(loop);
             Player local = LocalContext.GetMe(combat)!;
+            if (resourcesOnly)
+            {
+                VerifyMemberResources(combat, local, loop);
+                Console.WriteLine("PASS --verify-hot-team-resources native gold, max HP and healing across teammate death and revival");
+                return 0;
+            }
+            if (powersOnly)
+            {
+                VerifyAlliedPowers(combat, local, loop);
+                Console.WriteLine("PASS --verify-hot-team-powers Intercept, Soulbound and Imitation Learning with native follow-up effects");
+                return 0;
+            }
             if (supportOnly)
             {
                 VerifySharedBlock(combat, local, loop);
@@ -276,6 +288,98 @@ internal static class HotTeamChecks
             ModRuntime.Session?.Dispose();
             ModRuntime.FlushDiagnostics();
         }
+    }
+
+    private static void VerifyMemberResources(CombatState combat, Player local, MainLoopContext loop)
+    {
+        GameBootstrap.Harmony.Patch(AccessTools.Method(typeof(CombatManager), "AllPlayersReadyToEndTurn",
+            [typeof(CombatTurnState)]), prefix: new HarmonyMethod(typeof(HotTeamChecks), nameof(Ready)));
+        var peer = combat.Players.Single(p => p != local);
+        void Native(Task task) => loop.RunUntilCompleted(task, TimeSpan.FromSeconds(10), "resource listener");
+        foreach (var member in combat.Players)
+        {
+            Native(RelicCmd.Obtain<DragonFruit>(member));
+            member.Creature.SetMaxHpInternal(120);
+            member.Creature.SetCurrentHpInternal(80);
+        }
+        Native(RelicCmd.Obtain<BowlerHat>(local));
+        var team = HotRootBuilder.BuildTeamFromLive(combat, local);
+        var branch = team.Fork();
+        var scratch = new HotExecScratch();
+        int peerSeat = combat.Players.ToList().IndexOf(peer);
+        void Compare(string label)
+        {
+            var actual = HotRootBuilder.BuildTeamFromLive(combat, local);
+            var expected = ContinuationStamp.CaptureTeam(branch.Root, branch);
+            var fresh = ContinuationStamp.CaptureTeam(actual, actual.Fork());
+            Check(expected == fresh, label + ": " + string.Join("; ", expected.DescribeDifferences(fresh, 10)));
+            for (int i = 0; i < combat.Players.Count; i++)
+                Check(branch.State(i).Gold == combat.Players[i].Gold, label + " wallet " + i);
+        }
+        void Gain(Player owner)
+        {
+            using (branch.EnterSeat(scratch, combat.Players.ToList().IndexOf(owner)))
+                branch.GainGold(scratch, 20);
+            Native(PlayerCmd.GainGold(20, owner));
+            Compare("gold " + owner.NetId);
+        }
+        Gain(local);
+        using (branch.EnterSeat(scratch, peerSeat))
+            HotCombatEngine.KillCreature(ref branch.State(peerSeat), ref branch.Cold(peerSeat),
+                team.Members[peerSeat].Combat.Rules, scratch, 0);
+        branch.ShareBoard(peerSeat);
+        Native(CreatureCmd.Kill(peer.Creature, force: true));
+        Compare("peer death");
+        Gain(local);
+        team = HotRootBuilder.BuildTeamFromLive(combat, local);
+        branch = team.Fork();
+        using (branch.EnterSeat(scratch, peerSeat))
+            HotCombatEngine.HealCreature(ref branch.State(peerSeat), ref branch.Cold(peerSeat),
+                team.Members[peerSeat].Combat.Rules, scratch, 0, 20);
+        Native(CreatureCmd.Heal(peer.Creature, 20));
+        Compare("revived from newly captured team");
+        Gain(peer);
+    }
+
+    private static void VerifyAlliedPowers(CombatState combat, Player local, MainLoopContext loop)
+    {
+        var peer = combat.Players.Single(p => p != local);
+        void Native(Task task) => loop.RunUntilCompleted(task, TimeSpan.FromSeconds(10), "native allied powers");
+        void Compare(HotTeamBranch predicted, Player actor, string label)
+        {
+            var native = HotRootBuilder.BuildTeamFromLive(combat, actor);
+            var expected = ContinuationStamp.CaptureTeam(predicted.Root, predicted);
+            var actual = ContinuationStamp.CaptureTeam(native, native.Fork());
+            Check(expected == actual, label + ": " + string.Join("; ", expected.DescribeDifferences(actual, 10)));
+        }
+        void Play(CardModel definition, Player actor, Player? target)
+        {
+            Native(PlayerCmd.GainEnergy(3, actor));
+            var card = combat.CreateCard(definition, actor);
+            Native(CardPileCmd.AddGeneratedCardToCombat(card, PileType.Hand, actor));
+            var team = HotRootBuilder.BuildTeamFromLive(combat, actor);
+            var branch = team.Fork();
+            int index = actor.PlayerCombatState!.Hand.Cards.ToList().IndexOf(card);
+            var step = branch.StepLocalAction(new HotExecScratch(), HotAction.PlayCard(index),
+                cardRecipient: target == null ? null : combat.Players.ToList().IndexOf(target));
+            Check(step.Executed && !step.NeedsChoice, definition.Id.Entry + " executed");
+            Native(PlayNative(card, target?.Creature));
+            Compare(branch, actor, definition.Id.Entry);
+        }
+        Play(ModelDb.Card<Intercept>(), local, peer);
+        var covered = HotRootBuilder.BuildTeamFromLive(combat, local).Fork();
+        int[] hits = new int[combat.Players.Count];
+        bool blocked = false;
+        int damaged = 0;
+        covered.DealMonsterHit(new HotExecScratch(), 3, 7, hits, ref blocked, ref damaged);
+        Native(CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), combat.Players.Select(p => p.Creature),
+            7, ValueProp.Move, combat.Enemies.Single()));
+        Compare(covered, local, "covered party hit");
+        Play(ModelDb.Card<Soulbound>(), local, peer);
+        Play(ModelDb.Card<GlimpseBeyond>(), local, null);
+        Play(ModelDb.Card<ImitationLearning>(), local, peer);
+        Play(ModelDb.Card<Inflame>(), peer, null);
+        Check(local.Creature.GetPower<StrengthPower>()?.Amount > 0, "observer played the copied power");
     }
 
     private static void VerifySharedBlock(CombatState combat, Player local, MainLoopContext loop)

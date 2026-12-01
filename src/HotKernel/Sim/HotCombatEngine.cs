@@ -590,7 +590,7 @@ internal static partial class HotCombatEngine
         return count;
     }
 
-    private static bool CheckShouldPlayRestrictions(
+    internal static bool CheckShouldPlayRestrictions(
         in CombatHotState s,
         in HotCard card,
         HotCardDef def,

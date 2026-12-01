@@ -6,21 +6,17 @@ internal sealed partial class HotTeamBranch
 {
     internal void ModifyAllyBlock(int seat, HotExecScratch scratch, HotHookMask hook, ref HotHookArgs args)
     {
-        int donor = scratch.TeamSeat;
         using var focus = EnterSeat(scratch, seat);
         args.RemoteBlockDonor = false;
         args.RemoteBlockRecipient = true;
         args.CardIdx = -1;
-        args.CardDefId = Rules(seat).GetCardDefId(Rules(donor).Cards[args.CardDefId].CardId);
         HotCombatEngine.DispatchHooks(ref State(seat), ref Cold(seat), Rules(seat), scratch, hook, ref args);
     }
 
     internal void SettleAllyBlock(int seat, HotExecScratch scratch, int gained, ushort cardDefId)
     {
-        int donor = scratch.TeamSeat;
-        var recipientDef = Rules(seat).GetCardDefId(Rules(donor).Cards[cardDefId].CardId);
         using var focus = EnterSeat(scratch, seat);
-        HotCombatEngine.SettleBlock(ref State(seat), ref Cold(seat), Rules(seat), scratch, 0, gained, true, -1, recipientDef);
+        HotCombatEngine.SettleBlock(ref State(seat), ref Cold(seat), Rules(seat), scratch, 0, gained, true, -1, cardDefId);
     }
 
     internal bool IsLegalCardRecipient(int actor, TargetType type, int? recipient)
@@ -38,9 +34,12 @@ internal sealed partial class HotTeamBranch
         if (def.Target != TargetType.AllAllies && (playedCard.CardUid != scratch.TargetedCardUid ||
             actor != Local || !IsLegalCardRecipient(actor, def.Target, recipient)))
             throw new NotSupportedException($"No authoritative ally target for {def.Entry}.");
-        for (int seat = 0; seat < _states.Length; seat++)
+        for (int order = 0; order < _states.Length; order++)
         {
-            if (State(seat).Player.CurrentHp <= 0 || (def.Target != TargetType.AllAllies && seat != recipient)) continue;
+            int seat = def.CardId == HotCustomCardId.SelfDeprecate
+                ? (order == 0 ? actor : order <= actor ? order - 1 : order) : order;
+            if ((State(seat).Player.CurrentHp <= 0 && def.CardId != HotCustomCardId.OneForAll)
+                || (def.Target != TargetType.AllAllies && seat != recipient)) continue;
             byte source = TranslateSlot(actor, seat, 0);
             using var focus = EnterSeat(scratch, seat);
             var rules = Rules(seat);
@@ -69,10 +68,37 @@ internal sealed partial class HotTeamBranch
                 if (generated == 0) throw new InvalidOperationException($"Missing generated {id} for {def.Entry}.");
                 for (int i = 0; i < count && !scratch.NeedsChoice; i++)
                     HotCombatEngine.AddGeneratedFixedCard(ref State(seat), ref Cold(seat), rules, scratch,
-                        generated, HotPileKind.Hand, -1, upgraded: false, createdByPlayer: true);
+                        generated, HotPileKind.Hand, -1, upgraded: false, createdByPlayer: true, creatorSeat: actor);
             }
             switch (def.CardId)
             {
+                case HotCustomCardId.Intercept:
+                    Block(actor, def.GetBlock(card.UpgradeLevel, card.Var1Delta));
+                    HotCombatEngine.ApplyPowerById(ref state, ref cold, rules, scratch, 0, source, HotPowerId.CoveredPower, 1, true);
+                    using (EnterSeat(scratch, actor))
+                    {
+                        if (HotCombatEngine.GetPowerAmountById(in State(actor), Rules(actor), 0, HotPowerId.InterceptPower) == 0)
+                            HotCombatEngine.ApplyPowerById(ref State(actor), ref Cold(actor), Rules(actor), scratch, 0,
+                                TranslateSlot(seat, actor, 0), HotPowerId.InterceptPower, 1);
+                    }
+                    break;
+                case HotCustomCardId.ImitationLearning:
+                    using (EnterSeat(scratch, actor))
+                    {
+                        byte target = TranslateSlot(seat, actor, 0);
+                        int i = FindLearning(actor, target);
+                        if (i >= 0) State(actor).Powers[i].Amount += Value("ImitationLearningPower");
+                        else
+                        {
+                            int added = HotCombatEngine.AddPowerInstance(ref State(actor), Rules(actor), 0, 0,
+                                Rules(actor).GetPowerDefId(HotPowerId.ImitationLearningPower), Value("ImitationLearningPower"));
+                            State(actor).Powers[added].Aux0 = target;
+                        }
+                    }
+                    break;
+                case HotCustomCardId.Soulbound:
+                    HotCombatEngine.ApplyPowerById(ref state, ref cold, rules, scratch, 0, source, HotPowerId.SoulboundPower, 1, true);
+                    break;
                 case HotCustomCardId.Lift:
                 case HotCustomCardId.Rally:
                     Block(seat, def.GetBlock(card.UpgradeLevel, card.Var1Delta));
@@ -108,7 +134,7 @@ internal sealed partial class HotTeamBranch
                     Generate(seat == actor ? HotCustomCardId.Sadness : HotCustomCardId.Joy, Value(seat == actor ? "Sadness" : "Joy"));
                     break;
                 case HotCustomCardId.GlimpseBeyond:
-                    HotRegentNecro.AddSoulsToPile(ref state, ref cold, rules, scratch, Value("Cards"), HotPileKind.Draw, -2, false);
+                    HotRegentNecro.AddSoulsToPile(ref state, ref cold, rules, scratch, Value("Cards"), HotPileKind.Draw, -2, false, actor);
                     break;
                 case HotCustomCardId.Largesse:
                     HotRegentNecro.GenerateDistinctCardsFromPool(ref state, ref cold, rules, scratch,
