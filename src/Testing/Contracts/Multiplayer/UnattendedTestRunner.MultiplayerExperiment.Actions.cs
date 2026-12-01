@@ -1,3 +1,5 @@
+using CombatSolver.HotKernel;
+using CombatSolver.HotSearch;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -97,25 +99,21 @@ internal sealed partial class UnattendedTestRunner
             ContinuationStamp? predicted = null;
             if (_spec.Options.Mode == "Contract" && planned.IsExecutable)
             {
-                contractRoot = CombatRootSnapshot.Capture(_combat, multiplayerAdvisor: true);
-                if (contractRoot.HasOnlyPostCombatHealing)
+                contractRoot = CombatRootSnapshot.Capture(_combat);
+                if (contractRoot.Team == null)
                     throw new InvalidOperationException("Multiplayer root used a single-player healing bound.");
                 if (actor == _local && _strictActionChecks == 0)
                 {
                     var policy = _runner._protocolHost.LastExperimentPolicy
                         ?? throw new InvalidOperationException("Action contract needs a completed manual request.");
-                    var solver = new CombatBeamSolver(contractRoot, SolverDisplayNames.Capture(_combat),
-                        BattleDamageTracker.Observe(_combat), policy, searchProfile: policy.Profile);
-                    var snapshot = solver.ReplayMultiplayerForTesting([planned]);
-                    try
-                    {
-                        if (snapshot.FutureHealPotential != int.MaxValue)
-                            throw new InvalidOperationException("Multiplayer snapshot restricted future healing.");
-                        if (!snapshot.AllEnemiesDead)
-                            predicted = ContinuationStamp.CapturePredicted(_local, snapshot.Simulator, snapshot.Turn,
-                                contractRoot.Forecast, contractRoot.StartTurnNumber);
-                    }
-                    finally { snapshot.ReleaseSimulator(); }
+                    var team = contractRoot.Team!;
+                    var branch = team.Fork();
+                    var move = MultiplayerHotActions.Match(branch, planned, policy.PotionStrategy)
+                        ?? throw new InvalidOperationException("Contract first action cannot bind to its frozen team.");
+                    var step = move.Execute(branch, new HotExecScratch(), []);
+                    if (!step.Executed || step.NeedsChoice)
+                        throw new InvalidOperationException("Contract first action did not complete without input.");
+                    if (step.Outcome == HotCombatOutcome.Ongoing) predicted = ContinuationStamp.CaptureTeam(team, branch);
                 }
             }
             _decisions++;
@@ -160,8 +158,7 @@ internal sealed partial class UnattendedTestRunner
             }
             if (contractRoot != null)
             {
-                string retained = ContinuationStamp.CapturePredicted(_local, contractRoot.ForkSimulator(),
-                    contractRoot.StartTurnNumber, contractRoot.Forecast, contractRoot.StartTurnNumber).StateText;
+                string retained = ContinuationStamp.CaptureTeam(contractRoot.Team!, contractRoot.Team!.Fork()).StateText;
                 if (retained != contractRoot.ContinuationStamp.StateText)
                     throw new InvalidOperationException("Native actor mutated a retained prediction root.");
                 _frozenRootChecks++;

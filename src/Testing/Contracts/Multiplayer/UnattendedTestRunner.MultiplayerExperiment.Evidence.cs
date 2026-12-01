@@ -1,3 +1,5 @@
+using CombatSolver.HotKernel;
+using CombatSolver.HotSearch;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -22,9 +24,7 @@ internal sealed partial class UnattendedTestRunner
         private static JsonObject PolicyView(SearchPolicySnapshot policy)
         {
             var result = new JsonObject();
-            HashSet<string> runtimeServices = [nameof(policy.Diagnostics), nameof(policy.FramePressureSignal),
-                nameof(policy.MemoryPressureSignal), nameof(policy.Interaction), nameof(policy.RequestWorkTotals),
-                nameof(policy.PortfolioTelemetry)];
+            HashSet<string> runtimeServices = [nameof(policy.Diagnostics), nameof(policy.Interaction)];
             foreach (PropertyInfo property in typeof(SearchPolicySnapshot).GetProperties(
                 BindingFlags.Instance | BindingFlags.Public))
                 if (!runtimeServices.Contains(property.Name))

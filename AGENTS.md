@@ -1,10 +1,10 @@
 # CombatSolver 仓库工作指令
 
-> **当前多人分支：** `codex/multiplayer-advisor` 基于官方 `3677d4ca / 0.51.5`。单人保持该官方版本的原路径、参数和行为；fork 自有评分、保路、剪枝、预算和缓存只归多人政策/对象所有，公共文件仅允许显式多人接入。官方单人能力／计划承诺、治疗/成长证书、局部/共享胜利与药水资格界、前两回合追加探索和开发策略脚本不得进入多人候选；涉及公共战斗语义的依赖单列，不混入策略优化。现役行为见[多人军师](docs/multiplayer-advisor.md)。
+> **当前多人分支：** `codex/multiplayer-advisor` 基于官方 `b3398d8e / 1.0.6`。单人保持该官方版本的原路径、参数和行为；fork 自有评分、保路、剪枝、预算和缓存只归多人政策/对象所有，公共文件仅允许显式多人接入。官方单人能力／计划承诺、治疗/成长证书、局部/共享胜利与药水资格界、前两回合追加探索和开发策略脚本不得进入多人候选；涉及公共战斗语义的依赖单列，不混入策略优化。现役行为见[多人军师](docs/multiplayer-advisor.md)。
 >
 > 多人保持手动请求与操作、最多十四个敌方周期；使用三周期本机贡献目标、伤害/代价前沿和条件长线续行，不再使用每周期 3 HP 与旧 C/A 回退。无来源实际伤害按阶段人数折算参与选路，个人贡献仍按真实归属。治疗、重算及额外玩家回合不延后阶段截止，人数变化明确重建记账；不预测队友主动行为。普通时间/节点上限乘二，固定预算不变。多人不捕获单人成长目标，历史键保持原持有者范围扫描。禁止启动可见 Steam；无头结果不外推可见性能或联机胜率。
 >
-> 发布状态统一见[版本索引](docs/releases/README.md)，合并基线与边界见[合并记录](docs/archive/strategy/upstream-0515-merge-20261114.md)。官方标签不移动，同号日志单独归档；历史批次、授权和证据不作为新的操作授权。独立[尖塔军师修复工具](tools/runtime/SpireAdvisorMultiplayerFix/README.md)另有产物。
+> 发布状态统一见[版本索引](docs/releases/README.md)，合并基线与边界见[合并记录](docs/archive/strategy/upstream-106-preflight-20261201.md)。官方标签不移动，同号日志单独归档；历史批次、授权和证据不作为新的操作授权。独立[尖塔军师修复工具](tools/runtime/SpireAdvisorMultiplayerFix/README.md)另有产物。
 >
 > 多人烘焙手套耗尽前允许手动计算，原生输入仍归玩家；原生暂停和队友准备边界成立后，当前全队根只补完本机剩余准备。第三方回合开始扩展明确拒绝该暂停入口。行为与验证由[多人指南](docs/multiplayer-advisor.md)维护。
 
@@ -18,7 +18,7 @@ CombatSolver 是《杀戮尖塔 2》的单人战斗路线求解器 Mod，使用 
 
 - 单人行为保持既有路径；本分支已获用户授权增加多人手动军师。多人仅在手动重算时捕获全队状态和规划本机动作，不接管操作、不自动重算；范围与验证见 `docs/multiplayer-advisor.md`。
 - 使用仓库内嵌模拟引擎；不要重新引入 RandomForeseer 运行时依赖。
-- 后台搜索不得读取会随实机推进而变化的 live 值，也不得修改真实战斗。分支可变值必须属于根快照、影子状态、克隆 Model 或 `PredictionStateStore`。
+- 后台搜索不得读取会随实机推进而变化的 live 值，也不得修改真实战斗。分支可变值必须属于冻结根、`CombatHotState`、`HotColdSidecar` 或 `HotTeamBranch`。
 - 未知语义必须显式失败或形成明确搜索边界。禁止用宽泛异常捕获、默认值、跳过候选或伪造相等掩盖错误。
 - 正确性优先于搜索质量与性能；不要用扩大 Beam、节点、时间或 No-GC 预算掩盖模拟偏差。
 - 报告完成前运行与改动相称的验证；无法执行时明确写未验证。
@@ -60,9 +60,9 @@ CombatSolver 是《杀戮尖塔 2》的单人战斗路线求解器 Mod，使用 
 
 ## 4. 职责边界
 
-当前源码入口和所有权由 [架构地图](docs/ARCHITECTURE.md) 统一维护。Runtime 捕获根与编排部署，Search 决定候选政策，模拟引擎执行通用语义，Prediction 持有领域补偿，UI 消费只读 snapshot，Testing 分层持有协议、建局、执行、断言和输出。
+当前源码入口和所有权由 [架构地图](docs/ARCHITECTURE.md) 统一维护。Runtime 捕获根与编排部署，HotSearch 决定候选政策，HotKernel 执行战斗语义，UI 消费只读 snapshot，Testing 分层持有协议、建局、执行、断言和输出。
 
-多人金币监听资格和金纸计数分别由 `SimPlayerCombatState.HooksActive` 与逐遗物状态持有；单人路径保留官方行为。不可用主线程活动成员快照替代多人死亡/复活后的监听序列，也不另设重复计数。
+多人金币监听资格和金纸计数按各成员分支生命状态与持有者的 `HotRelicState` 分别处理；单人路径保留官方行为。不可用主线程活动成员快照替代多人死亡/复活后的监听序列，也不另设重复计数。
 
 ## 5. 状态所有权
 
@@ -79,9 +79,9 @@ CombatSolver 是《杀戮尖塔 2》的单人战斗路线求解器 Mod，使用 
 新增分支状态时必须明确：
 
 1. 主线程根从哪里、何时读取；
-2. 状态属于基础影子、`SimulatedCombatState`、克隆 Model 还是 `PredictionStateStore`；
+2. 状态属于每位成员的 `CombatHotState`、冷数据还是全队分支；
 3. Fork 采用深拷贝、COW 或不可变共享；
-4. 对象引用如何通过同一个 `PredictionForkContext` 重映射；
+4. 稳定身份如何映射到各席位，卡牌实例与效果来源如何区分；
 5. 是否影响未来合法动作或结算，进而进入状态键；
 6. 是否跨回合存活，进而进入 `ContinuationStamp`；
 7. actual/simulated 严格差分如何捕获；
@@ -91,8 +91,8 @@ CombatSolver 是《杀戮尖塔 2》的单人战斗路线求解器 Mod，使用 
 
 ## 6. 当前不变量
 
-- 一次 Fork 的所有子结构共享同一个 `PredictionForkContext`；分支可变引用优先 `RequireRemap`。
-- `PredictedCard.Preview` 可能仍指向根实例；写入必须先取得 `MutablePreview`，不得写 `Original`。
+- Fork 复制成员值状态，冷数据与箭矢尾表在写入时分离。所有席位共享同一套冻结定义编号。
+- 卡牌的升级、费用、附魔与选择只改分支中的卡牌实例。
 - Fork 前所有动作、选牌、Power、死亡和卡牌执行事务必须处于允许复制的稳定边界。
 - 怪物离开活动 roster 不等于其根 AI/静态参数立刻失效。正在执行的行动尾部仍可能读取这些数据；已知怪物状态跟随分支生命周期保留。
 - gameplay mod subscriber 在主线程分段捕获。已适配来源消费根/分支状态；未知 gameplay subscriber 显式拒绝，不浅拷贝 live 所有权。
@@ -187,7 +187,7 @@ Windows `.ps1` 与 Linux `.sh` 都是受维护的平台原生入口：PowerShell
 - 问题包通过 `CheckpointArchivePath` 或 `run-checkpoint-batch` 导入，`ReplayMode=RestoreOnly` 默认只验证检查点；`Preflight` 只验证材料，不能视作恢复成功。新包从原生战前存档和事件恢复，完整 ContinuationStamp 与 native-state 分别对账；旧包支持开战前注入及检查点恢复，缺失历史与政策明确报告。批量工具口径与限制见 `docs/CHECKPOINT_REPLAY.md`。
 - Overlay 的人工布局、字体、拖动和真实动画需要可见游戏验证；headless 只证明结构化状态与部署事件。
 - No-GC 和卡顿受完整 Mod 栈及渲染分配影响；headless 数据不能替代可见 Steam 性能口径。
-- 当前目标游戏为 0.113.0；调查原版语义时使用对应 `.local/decompiled/sts2-v0.113.0/` 的只读参考。目录未建立时从匹配版本程序集生成，不用旧版本代替；不要在普通仓库扫描中载入它。
+- 当前目标游戏为 0.114.0；调查原版语义时使用对应 `.local/decompiled/sts2-v0.114.0/` 的只读参考。目录未建立时从匹配版本程序集生成，不用旧版本代替；不要在普通仓库扫描中载入它。
 
 ## 11. 完成汇报
 

@@ -42,6 +42,7 @@ param(
     [string]$ReplayMode = "RestoreOnly",
     [string]$ReplayPolicyOverridePath = "",
     [int]$RecordedPlanRetentionStepForTest = -1,
+    [string]$RecordedPlanOverridePathForTest = "",
     [string]$DevelopmentStrategyAssemblyPath = "",
     [string]$DevelopmentStrategyParametersPath = "",
     [string]$DevelopmentStrategyScriptHash = "",
@@ -122,6 +123,7 @@ param(
     [switch]$VerifyForkBoundaries,
     [switch]$VerifyCombatRootSnapshot,
     [switch]$VerifyPreCombatForecastApi,
+    [switch]$VerifyInCombatRustKernelContract,
     [switch]$VerifyBaseLibCardModifierBoundary,
     [switch]$StopAfterCombatRootSnapshotAssertion,
     [switch]$VerifyIncrementalSearch,
@@ -404,7 +406,11 @@ if (-not $StopInstance -and -not $ReuseOnly) {
 $ritsuLegacyDll = Join-Path $resolvedRitsuWorkshopRoot "lib\$gameVersion\STS2-RitsuLib.dll"
 $ritsuBundleDll = Join-Path $resolvedRitsuWorkshopRoot "STS2-RitsuLib.dll"
 $ritsuBundleIndex = Join-Path $resolvedRitsuWorkshopRoot "ritsulib-variants.manifest"
-$ritsuBundleRuntime = Join-Path $resolvedRitsuWorkshopRoot "compat\$gameVersion\STS2-RitsuLib.Runtime.dll"
+$ritsuCompatibilityTarget = $gameVersion
+if (-not $StopInstance -and -not $ReuseOnly -and (Test-Path -LiteralPath $ritsuBundleIndex -PathType Leaf)) {
+    $ritsuCompatibilityTarget = Get-HeadlessRitsuCompatibilityTarget $ritsuBundleIndex $gameVersion
+}
+$ritsuBundleRuntime = Join-Path $resolvedRitsuWorkshopRoot "compat\$ritsuCompatibilityTarget\STS2-RitsuLib.Runtime.dll"
 $ritsuBundleShared = Join-Path $resolvedRitsuWorkshopRoot "shared\STS2-RitsuLib.Shared.dll"
 $ritsuManifestSource = Join-Path $resolvedRitsuWorkshopRoot "mod_manifest.json"
 $headlessDependencyDir = Join-Path $gameModsRoot ".combatsolver-headless-ritsulib"
@@ -809,6 +815,7 @@ $request = [ordered]@{
     evidenceDirectory = if ($EvidenceDirectory) { $EvidenceDirectory } else { $null }
     checkpointSelector = $CheckpointSelector
     recordedPlanRetentionStepForTest = if ($RecordedPlanRetentionStepForTest -ge 0) { $RecordedPlanRetentionStepForTest } else { $null }
+    recordedPlanOverridePathForTest = if ($RecordedPlanOverridePathForTest) { (Resolve-Path -LiteralPath $RecordedPlanOverridePathForTest).Path } else { $null }
     replayMode = $ReplayMode
     replayPolicyOverridePath = if ($ReplayPolicyOverridePath) { (Resolve-Path -LiteralPath $ReplayPolicyOverridePath).Path } else { $null }
     developmentStrategyAssemblyPath = if ($DevelopmentStrategyAssemblyPath) { (Resolve-Path -LiteralPath $DevelopmentStrategyAssemblyPath).Path } else { $null }
@@ -864,6 +871,7 @@ $request = [ordered]@{
     verifyForkBoundaries = $VerifyForkBoundaries.IsPresent
     verifyCombatRootSnapshot = $VerifyCombatRootSnapshot.IsPresent
     verifyPreCombatForecastApi = $VerifyPreCombatForecastApi.IsPresent
+    verifyInCombatRustKernelContract = $VerifyInCombatRustKernelContract.IsPresent
     verifyBaseLibCardModifierBoundary = $VerifyBaseLibCardModifierBoundary.IsPresent
     stopAfterCombatRootSnapshotAssertion = $StopAfterCombatRootSnapshotAssertion.IsPresent
     verifyIncrementalSearch = $VerifyIncrementalSearch.IsPresent
@@ -1131,7 +1139,9 @@ if ($ReuseOnly) {
     }
     Write-Host "UNATTENDED_REUSE_ONLY instance=$($runtimeContext.Instance) snapshot_scan=skipped"
 } else {
-    $snapshotPlan = Get-HeadlessSnapshotPlan $runtimeContext $combatSolverDll $combatSolverManifest $memoryCleaner $resolvedRitsuWorkshopRoot $ritsuManifestSource
+    $rustKernelDir = Join-Path $buildDirectory 'rust-kernel'
+    $effectiveRustKernelDir = if (Test-Path -LiteralPath $rustKernelDir -PathType Container) { $rustKernelDir } else { "" }
+    $snapshotPlan = Get-HeadlessSnapshotPlan $runtimeContext $combatSolverDll $combatSolverManifest $memoryCleaner $resolvedRitsuWorkshopRoot $ritsuManifestSource $effectiveRustKernelDir
     Write-Host "UNATTENDED_SNAPSHOT_PLAN cache_hits=$($snapshotPlan.cacheHits) hashed=$($snapshotPlan.hashedFiles) elapsed_ms=$($snapshotPlan.elapsedMilliseconds)"
     $runtimeContext.ArtifactId = $snapshotPlan.id
     $combatSolverDllSha256 = @($snapshotPlan.files | Where-Object { $_.relative -eq 'mods\CombatSolver\CombatSolver.dll' })[0].sha256

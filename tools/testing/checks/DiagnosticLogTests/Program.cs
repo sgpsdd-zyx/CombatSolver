@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using CombatSolver;
 using CombatSolver.Replay;
 
@@ -7,8 +8,7 @@ static void Check(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
 }
-CheckManualProjection();
-if (args.Contains("--manual-projection-only")) return;
+
 string root = Path.Combine(Path.GetTempPath(), "CombatSolver-journal-tests-" + Guid.NewGuid().ToString("N"));
 using CombatDiagnosticJournal journal = new(root);
 journal.Write("info", "process boot");
@@ -28,7 +28,16 @@ Check(firstText.Contains("before upload") && !firstText.Contains("after upload")
 Check(second.History.Length == 1 && second.History[0].Errors == 1 && second.History[0].LastError == "after upload", "previous fight summary missing");
 string secondText = Encoding.UTF8.GetString(second.Events.JsonLines);
 Check(secondText.Contains("second battle") && !secondText.Contains("before upload") && !secondText.Contains("old callback"), "combat isolation failed");
-Check(second.Events.Error == null && second.Process.EventCount == 1, "journal write failed");
+Check(second.Events.Error == null && first.Process.Error == null && second.Process.Error == null, "journal write failed");
+string[] ProcessMessages(CombatLogArchive archive) => Encoding.UTF8.GetString(archive.Process.JsonLines)
+    .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+    .Select(line => JsonSerializer.Deserialize<CombatLogEntry>(line)!.Message).ToArray();
+string[] firstProcess = ["process boot", "COMBAT_LOG_BEGIN id=first encounter=遭遇一"];
+Check(ProcessMessages(first).SequenceEqual(firstProcess)
+    && first.Process.EventCount == firstProcess.Length, "process upload prefix was not frozen");
+string[] secondProcess = [.. firstProcess, "COMBAT_LOG_END reason=victory", "COMBAT_LOG_BEGIN id=second encounter=遭遇二"];
+Check(ProcessMessages(second).SequenceEqual(secondProcess)
+    && second.Process.EventCount == secondProcess.Length, "process lifecycle or combat isolation failed");
 Console.WriteLine("PASS frozen upload, historical summary, worker ownership and process isolation");
 
 journal.BeginCombat("third", "new run", "other-seed");
@@ -48,32 +57,3 @@ Check(!limited.TryAppend("over limit", 20), "queue must reject without waiting")
 EventLogSnapshot limit = await limited.CaptureAsync();
 Check(limit.Error == "event_pending_memory_limit", "missing explicit incomplete marker");
 Console.WriteLine("PASS overload is visible and nonblocking");
-
-static void CheckManualProjection()
-{
-foreach (var test in new[]
-{
-    (Before: 17, After: 9, OldPotions: 0, NewPotions: 1, Adjusted: -1, Improved: false),
-    (Before: 17, After: 8, OldPotions: 0, NewPotions: 1, Adjusted: 0, Improved: true),
-    (Before: 17, After: 7, OldPotions: 0, NewPotions: 1, Adjusted: 1, Improved: true),
-    (Before: 30, After: 13, OldPotions: 1, NewPotions: 3, Adjusted: -1, Improved: false),
-    (Before: 30, After: 12, OldPotions: 1, NewPotions: 3, Adjusted: 0, Improved: true),
-    (Before: 7, After: 3, OldPotions: 1, NewPotions: 1, Adjusted: 4, Improved: true),
-    (Before: 7, After: 7, OldPotions: 0, NewPotions: 0, Adjusted: 0, Improved: false),
-    (Before: 7, After: 8, OldPotions: 0, NewPotions: 1, Adjusted: -10, Improved: false),
-    (Before: 7, After: 3, OldPotions: 2, NewPotions: 1, Adjusted: 4, Improved: true),
-})
-{
-    ManualProjectionComparison comparison = new(1, 2, test.Before, test.After,
-        test.OldPotions, test.NewPotions, "test");
-    Check(comparison.PotionAdjustedHpReduction == test.Adjusted
-        && comparison.IsImprovement == test.Improved, $"potion comparison {test} failed");
-    string serialized = System.Text.Json.JsonSerializer.Serialize(comparison,
-        new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
-    using var json = System.Text.Json.JsonDocument.Parse(serialized);
-    Check(json.RootElement.GetProperty("additionalPotionCount").GetInt32() == Math.Max(0, test.NewPotions - test.OldPotions)
-        && json.RootElement.GetProperty("potionAdjustedHpReduction").GetInt32() == test.Adjusted,
-        "potion comparison metadata lost resource costs");
-}
-Console.WriteLine("PASS 9 manual projection boundaries and metadata serialization");
-}

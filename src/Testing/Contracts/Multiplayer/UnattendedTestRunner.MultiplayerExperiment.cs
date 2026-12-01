@@ -1,3 +1,5 @@
+using CombatSolver.HotKernel;
+using CombatSolver.HotSearch;
 using System.Text.Json;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
@@ -62,7 +64,7 @@ internal sealed partial class UnattendedTestRunner
             SolverSettings.ApplyForTesting(_originalSettings with
             {
                 AutomaticCalculationEnabled = false, AutoEnableFullAuto = false,
-                EnableNoGcRegion = false, OnlineStatisticsEnabled = false,
+                OnlineStatisticsEnabled = false,
                 SearchCompletionNotificationsEnabled = false, PotionPolicy = SolverPotionPolicy.Disabled,
                 DeploymentFastMode = SolverDeploymentFastMode.Instant, DeploymentInterActionDelaySeconds = 0,
             });
@@ -235,7 +237,7 @@ internal sealed partial class UnattendedTestRunner
             if (Queries >= _spec.Options.QueryLimit) { _outcome = "query_limit"; return false; }
             Record("manual_query_start", new { reason });
             await RunManager.Instance.ActionExecutor.FinishedExecutingActions();
-            var root = CombatRootSnapshot.Capture(_combat, multiplayerAdvisor: true);
+            var root = CombatRootSnapshot.Capture(_combat);
             string frozen = root.ContinuationStamp.StateText;
             var expected = _expectedLedger.Observe(root.MultiplayerObservation!);
             _runner._protocolHost.BeginExperimentObservation();
@@ -277,9 +279,8 @@ internal sealed partial class UnattendedTestRunner
             bool worldChanged = ContinuationStamp.CaptureLive(_combat, multiplayerAdvisor: true).StateText != frozen;
             if (worldChanged != inflightPeer || ProtocolHost.PublishedAdviceIsStale() != inflightPeer)
                 throw new InvalidOperationException("Paused experiment world changed while searching.");
-            var shadow = root.ForkSimulator();
-            if (ContinuationStamp.CapturePredicted(_local, shadow, root.StartTurnNumber, root.Forecast,
-                root.StartTurnNumber).StateText != frozen)
+            var team = root.Team ?? throw new InvalidOperationException("Missing frozen team.");
+            if (ContinuationStamp.CaptureTeam(team, team.Fork()).StateText != frozen)
                 throw new InvalidOperationException("Search mutated its frozen full-party root.");
             _remaining.Clear();
             _remaining.AddRange(result.BestNode.Actions.Where(action => action.Turn == result.StartTurnNumber
@@ -296,7 +297,7 @@ internal sealed partial class UnattendedTestRunner
                 root = frozen, objective = result.AdvisoryObjective, result.AdvisoryComparisonCycles,
                 result.AdvisorySearchedEnemyCycles, result.AdvisoryNodeBudget, result.AdvisoryTimeBudgetMilliseconds,
                 result.ExpandedNodes, result.TransitionCount, elapsedMs = result.TotalSearchElapsed.TotalMilliseconds,
-                result.TurnLayerTimeBudgetStops, result.TurnLayerNodeBudgetStops,
+                result.BoundaryReason,
                 boundary = result.BoundaryReason.ToString(), result.AdvisorySharedDamageCredit,
                 selectedFacts = facts,
                 maximumObservedUnattributedDamage = _runner._protocolHost.MaximumObservedUnattributedDamage,

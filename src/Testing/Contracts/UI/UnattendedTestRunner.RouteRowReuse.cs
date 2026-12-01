@@ -1,3 +1,6 @@
+using System.Text.Json;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Relics;
 using System.Diagnostics;
 using Godot;
 using MegaCrit.Sts2.Core.Localization;
@@ -79,8 +82,32 @@ internal sealed partial class UnattendedTestRunner
                     Relics = identity.Relics.Select(relic => relic with { }).ToArray() }
             }).ToArray() };
 
+    private void AssertRelicOwnerProjection()
+    {
+        bool english = SolverText.IsEnglish;
+        PlanRelicEffect localEye = new("PAELS_EYE", "Pael's Eye", "：额外回合")
+            { OwnerPlayerNumber = 2, OwnerIsLocal = true };
+        PlanRelicEffect peerEye = localEye with { OwnerPlayerNumber = 1, OwnerIsLocal = false };
+        PlanAction ownedAction = new(PlanActionKind.EndTurn, 1, RelicEffects: [localEye, peerEye]);
+        PlanAction restoredAction = JsonSerializer.Deserialize<PlanAction>(JsonSerializer.Serialize(ownedAction))!;
+        SolverOverlayActionSnapshot owned = SolverOverlaySnapshot.CaptureAction(restoredAction, []);
+        string eyeLabel = ModelDb.Relic<PaelsEye>().Title.GetFormattedText() + (english ? ": Extra turn" : "：额外回合");
+        string[] expectedRelics = [english ? "You: " + eyeLabel : "自己：" + eyeLabel,
+            english ? "Teammate 1: " + eyeLabel : "队友 1：" + eyeLabel];
+        if (!owned.RelicLabels.SequenceEqual(expectedRelics)
+            || expectedRelics.Any(label => !owned.Tooltip.Contains(label, StringComparison.Ordinal))
+            || !restoredAction.RelicEffects!.SequenceEqual(ownedAction.RelicEffects!))
+            throw new InvalidOperationException("Relic owner or effect was lost during JSON/UI projection.");
+        SolverOverlayActionSnapshot changedOwner = SolverOverlaySnapshot.CaptureAction(
+            restoredAction with { RelicEffects = [peerEye, localEye] }, []);
+        if (owned.TextIdentity!.HasSameIdentity(changedOwner.TextIdentity))
+            throw new InvalidOperationException("Route identity ignored a relic owner change.");
+        _completedChecks.Add($"RelicOwnership:{LocManager.Instance.Language}:Self:PeerNumber:SameRelic:Json:Tooltip:Identity");
+    }
+
     private async Task AssertRouteRowReuseAsync()
     {
+        AssertRelicOwnerProjection();
         int subscriptions = SolverLocaleRefresh.SubscriptionCountForTesting;
         string language = LocManager.Instance.Language;
         SolverRouteRow row = new(0);

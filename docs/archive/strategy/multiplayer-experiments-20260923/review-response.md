@@ -10,7 +10,7 @@
 
 ### 搜索不足三周期，不等于退回原始评分
 
-审查2.2关于350节点对完整牌组可能覆盖不足的担忧成立，但其代码解释不成立。[CreateMultiplayerOrdering](../../../../src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L39)取候选池已达到的周期，并以阶段剩余周期封顶；[MultiplayerFactsAt](../../../../src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L49)在第一或第二周期存在对应检查点时也可以返回 `Comparable=true`。只有比较双方均不可比且此前资格/风险/胜负条件未分出先后，才会走[Score回退](../../../../src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L129)。
+审查2.2关于350节点对完整牌组可能覆盖不足的担忧成立，但其代码解释不成立。[CreateMultiplayerOrdering](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L39)取候选池已达到的周期，并以阶段剩余周期封顶；[MultiplayerFactsAt](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L49)在第一或第二周期存在对应检查点时也可以返回 `Comparable=true`。只有比较双方均不可比且此前资格/风险/胜负条件未分出先后，才会走[Score回退](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L129)。
 
 应测量的是：阶段还剩几周期、共同比较到哪周期、候选是否可比、最深探索到哪周期，以及实际Score回退次数。不能只看最终路线长度，也不能把“阶段终点没覆盖”写成“换了比较器”。已归档 `final-defense` 两臂实际只探索/比较到2周期，因此“旧实验全部比较到3、探索5至10”也有例外。
 
@@ -18,7 +18,7 @@
 
 审查2.1正确指出共享信用需要有对应机制暴露，也正确建议负对照。历史首轮相同不能推出新牌组、新调度和后续重算全程相同；防御、投资、多敌这些主题也没有排除毒、无来源被动或混合机制。
 
-需同时核对开关的全部作用：[共享进度](../../../../src/Search/MultiplayerContributionObjective.cs#L48)、阶段/尾值，以及[前沿代价条件](../../../../src/Search/CombatBeamSolver.Multiplayer.cs#L41)。在所有相关搜索路径均无无来源扣血、正常非饱和数值范围内，进度公式相同；[原支配轴](../../../../src/Search/MultiplayerPlanValue.cs#L24)保证较低生命/药水/死亡代价、不低个人进度与尾值，所以新增代价检查也被原条件涵盖。满足这些前提时预期等价，可以做两政策的零暴露对照；不能仅因代码多一个条件就断言它必有独立效果。
+需同时核对开关的全部作用：[共享进度](../../../../src/Search/MultiplayerContributionObjective.cs#L48)、阶段/尾值，以及[前沿代价条件](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.Multiplayer.cs#L41)。在所有相关搜索路径均无无来源扣血、正常非饱和数值范围内，进度公式相同；[原支配轴](../../../../src/Search/MultiplayerPlanValue.cs#L24)保证较低生命/药水/死亡代价、不低个人进度与尾值，所以新增代价检查也被原条件涵盖。满足这些前提时预期等价，可以做两政策的零暴露对照；不能仅因代码多一个条件就断言它必有独立效果。
 
 设计另加入**同一政策重复两次的A/A**，直接验证复位、RNG和动作驱动；这不依赖先证明某张牌是否可能制造无来源扣血。共享开关仍是主处理，估计其现有配套评分与保路政策的整体作用。H3/H14和配额开/关是其他研究问题，尚无证据保证每根都出现动作变化或收益，不替换为所谓“已知大效应”。已有毒敏感根和H7/H14晚回本根只作为正对照候选，新原生装置上仍须校准。
 

@@ -16,14 +16,7 @@ internal sealed record HarnessScenario(
     string EncounterId,
     string Seed,
     int Ascension,
-    int ActIndexForTest)
-{
-    public bool MultiplayerContracts { get; init; }
-    public bool MultiplayerStartContracts { get; init; }
-    public bool MultiplayerStrategyContracts { get; init; }
-    public bool MultiplayerLongTermContracts { get; init; }
-    public string? MultiplayerReviewStage { get; init; }
-}
+    int ActIndexForTest);
 
 /// <summary>
 /// 用游戏自己的对象图建一场战斗并推进到玩家第一回合。步骤照
@@ -32,7 +25,7 @@ internal sealed record HarnessScenario(
 /// </summary>
 internal static class OfflineCombat
 {
-    public static async Task EnterCombatRoomAsync(HarnessScenario scenario)
+    public static async Task EnterCombatRoomAsync(HarnessScenario scenario, CharacterModel? teammate = null)
     {
         CharacterModel character = ResolveUnique(ModelDb.AllCharacters, scenario.CharacterId, "角色");
         EncounterModel encounter = ResolveUnique(
@@ -43,11 +36,8 @@ internal static class OfflineCombat
 
         UnlockState unlockState = SaveManager.Instance.GenerateUnlockStateFromProgress();
         RunState runState = RunState.CreateForNewRun(
-            scenario.MultiplayerContracts || scenario.MultiplayerStartContracts || scenario.MultiplayerStrategyContracts
-                || scenario.MultiplayerLongTermContracts
-                || scenario.MultiplayerReviewStage != null
-                ? [Player.CreateForNewRun(character, unlockState, 2uL), Player.CreateForNewRun(character, unlockState, 1uL)]
-                : [Player.CreateForNewRun(character, unlockState, 1uL)],
+            teammate == null ? [Player.CreateForNewRun(character, unlockState, 1uL)] :
+                [Player.CreateForNewRun(teammate, unlockState, 2uL), Player.CreateForNewRun(character, unlockState, 1uL)],
             ModelDb.ActsByIndex is { } ? ActModel.GetDefaultList().Select(act => act.ToMutable()).ToList() : [],
             [],
             GameMode.Standard,
@@ -93,6 +83,17 @@ internal static class OfflineCombat
         {
             CombatState? state = CombatManager.Instance.DebugOnlyGetState();
             Player? player = state == null ? null : LocalContext.GetMe(state);
+            if (state != null
+                && !CombatManager.Instance.IsInProgress
+                && !CombatManager.Instance.IsEnding
+                && !CombatManager.Instance.IsStarting
+                && (CombatManager.Instance.IsOverOrEnding
+                    || player?.Creature?.IsDead == true
+                    || (state.Enemies.Count > 0 && state.Enemies.All(static e => e.IsDead))
+                    || player?.PlayerCombatState?.Phase == PlayerTurnPhase.End))
+            {
+                return state;
+            }
             if (state != null
                 && CombatManager.Instance.IsInProgress
                 && state.CurrentSide == CombatSide.Player

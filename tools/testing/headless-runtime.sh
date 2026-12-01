@@ -1,4 +1,23 @@
 #!/usr/bin/env bash
+
+headless_ritsu_compatibility_target() {
+    # RitsuLib selects the newest declared API target <= the host release.
+    jq -er --arg host "$2" '
+      def version_parts: split(".") | map(tonumber);
+      if .schema != 2 or (.variants | length) < 1 or (.variants | length) > 64 then
+        error("Invalid RitsuLib compatibility manifest")
+      else .variants | map(.compatTarget) end
+      | if all(.[]; test("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+          and all(version_parts[]; . <= 2147483647)) and (unique | length) == length then .
+        else error("Invalid or duplicate RitsuLib compatibility target") end
+      | map({target: ., parts: version_parts})
+      | map(select(.parts <= ($host | version_parts)))
+      | sort_by(.parts) | last
+      | if . == null then error("This RitsuLib bundle does not support game version " + $host)
+        else .target end
+    ' "$1"
+}
+
 # Source-only Linux headless ownership/snapshot/admission boundary. No game rules.
 hr_error() { echo "headless-runtime: $*" >&2; return 1; }
 hr_start_time() {
@@ -303,7 +322,11 @@ hr_snapshot_id() {
     } | sha256sum | cut -d ' ' -f 1
 }
 hr_prepare_snapshot() {
-    local source="$1" dll="$2" manifest="$3" ritsu="$4" ritsu_manifest="$5" expected="$6" staging old directory actual id_temp
+    local source="$1" dll="$2" manifest="$3" ritsu="$4" ritsu_manifest="$5" expected="$6" rust_kernel_dir="${7:-}" staging old directory actual id_temp
+    local -a id_inputs=("$source" "$dll" "$manifest" "$ritsu" "$ritsu_manifest")
+    if [[ -n $rust_kernel_dir && -d $rust_kernel_dir ]]; then
+        id_inputs+=("$rust_kernel_dir")
+    fi
     [[ $HR_ROOT != "$source" && $HR_ROOT != "$source/"* && $source != "$HR_ROOT/"* ]] || { hr_error 'source and runtime must be disjoint'; return 1; }
     local candidate
     for candidate in /proc/[0-9]*/exe; do
@@ -318,6 +341,10 @@ hr_prepare_snapshot() {
     done
     cp -- "$dll" "$staging/mods/CombatSolver/CombatSolver.dll" || return 1
     cp -- "$manifest" "$staging/mods/CombatSolver/CombatSolver.json" || return 1
+    if [[ -n $rust_kernel_dir && -d $rust_kernel_dir ]]; then
+        mkdir -p -- "$staging/mods/CombatSolver/rust-kernel" || return 1
+        cp -a -- "$rust_kernel_dir/." "$staging/mods/CombatSolver/rust-kernel/" || return 1
+    fi
     if [[ -d $ritsu ]]; then
         cp -a -- "$ritsu/." "$staging/mods/CombatSolverHeadlessRitsuLib/" || return 1
         rm -f -- "$staging/mods/CombatSolverHeadlessRitsuLib/mod_manifest.json" \
@@ -327,7 +354,7 @@ hr_prepare_snapshot() {
     fi
     cp -- "$ritsu_manifest" "$staging/mods/CombatSolverHeadlessRitsuLib/STS2-RitsuLib.json" || return 1
     printf '%s\n' 'CombatSolver isolated headless dependency' >"$staging/mods/CombatSolverHeadlessRitsuLib/.combatsolver-headless-only" || return 1
-    actual="$(hr_snapshot_id "$source" "$dll" "$manifest" "$ritsu" "$ritsu_manifest")" || return 1
+    actual="$(hr_snapshot_id "${id_inputs[@]}")" || return 1
     [[ $actual == "$expected" ]] || {
         hr_error "snapshot source changed while copying; unpublished snapshot retained at $staging"; return 1;
     }

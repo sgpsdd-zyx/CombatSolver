@@ -71,6 +71,7 @@ add_option replay-state-path "" string none
 add_option checkpoint-archive-path "" string raw_string
 add_option checkpoint-selector "start" string raw_string
 add_option recorded-plan-retention-step-for-test -1 int nonnegative_int
+add_option recorded-plan-override-path-for-test "" string optional_string
 add_option replay-mode "RestoreOnly" string raw_string "Preflight|RestoreOnly|ReplayRecorded|SearchOnly|DeploySolver|SessionStart"
 add_option replay-policy-override-path "" string raw_string
 add_option development-strategy-assembly-path "" string optional_string
@@ -132,7 +133,7 @@ for name in \
     clear-player-hand clear-player-piles clear-run-deck clear-all-powers \
     verify-prediction-failure-boundaries verify-search-policy-snapshot verify-growth-policy \
     verify-controller-session-lifecycle verify-fork-boundaries \
-    verify-combat-root-snapshot verify-pre-combat-forecast-api verify-base-lib-card-modifier-boundary \
+    verify-combat-root-snapshot verify-pre-combat-forecast-api verify-in-combat-rust-kernel-contract verify-base-lib-card-modifier-boundary \
     stop-after-combat-root-snapshot-assertion verify-incremental-search \
     force-short-search-only fixed-search-budget measure-search-phases use-novelty-portfolio-for-test hold-after-initial-search; do
     add_option "$name" 0 switch bool
@@ -453,7 +454,7 @@ if ((option_value[stop-after-expected-player-power] == 1)) && is_blank "${option
 fi
 ((option_value[timeout-seconds] > 0)) || die "--timeout-seconds must be a positive integer"
 
-for path_option in replay-policy-override-path evidence-directory development-strategy-assembly-path development-strategy-parameters-path; do
+for path_option in replay-policy-override-path recorded-plan-override-path-for-test evidence-directory development-strategy-assembly-path development-strategy-parameters-path; do
     if [[ -n "${option_value[$path_option]}" ]]; then
         option_value[$path_option]="$(realpath -m -- "${option_value[$path_option]}")"
     fi
@@ -484,11 +485,15 @@ if [[ -n ${option_value[combat-solver-build-dir]} ]]; then
     build_dir="$(realpath -m -- "${option_value[combat-solver-build-dir]}")"
     combat_solver_dll="$build_dir/CombatSolver.dll"
     combat_solver_manifest="$build_dir/CombatSolver.json"
+    combat_solver_rust_kernel_dir="$build_dir/rust-kernel"
 else
     combat_solver_dll="$repo_root/.godot/mono/temp/bin/Release/CombatSolver.dll"
     combat_solver_manifest="$repo_root/CombatSolver.json"
+    combat_solver_rust_kernel_dir="$repo_root/.godot/mono/temp/bin/Release/rust-kernel"
 fi
 ritsu_workshop_root="$(realpath -m -- "${option_value[ritsu-workshop-root]}")"
+# shellcheck source=headless-runtime.sh
+source "$script_dir/headless-runtime.sh"
 game_version=''
 if ((option_value[stop-instance] == 0 && option_value[reuse-only] == 0)); then
     game_version="$(jq -er '.version | sub("^v"; "") | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$source_game_root/release_info.json")" || runtime_error 'invalid game release version'
@@ -496,7 +501,12 @@ fi
 ritsu_legacy_dll="$ritsu_workshop_root/lib/$game_version/STS2-RitsuLib.dll"
 ritsu_bundle_dll="$ritsu_workshop_root/STS2-RitsuLib.dll"
 ritsu_bundle_index="$ritsu_workshop_root/ritsulib-variants.manifest"
-ritsu_bundle_runtime="$ritsu_workshop_root/compat/$game_version/STS2-RitsuLib.Runtime.dll"
+ritsu_compatibility_target="$game_version"
+if ((option_value[stop-instance] == 0 && option_value[reuse-only] == 0)) && [[ -f "$ritsu_bundle_index" ]]; then
+    ritsu_compatibility_target="$(headless_ritsu_compatibility_target "$ritsu_bundle_index" "$game_version")" \
+        || runtime_error 'RitsuLib compatibility target selection failed'
+fi
+ritsu_bundle_runtime="$ritsu_workshop_root/compat/$ritsu_compatibility_target/STS2-RitsuLib.Runtime.dll"
 ritsu_bundle_shared="$ritsu_workshop_root/shared/STS2-RitsuLib.Shared.dll"
 ritsu_manifest_source="$ritsu_workshop_root/mod_manifest.json"
 if [[ -f $ritsu_bundle_dll && -f $ritsu_bundle_index && -f $ritsu_bundle_runtime && -f $ritsu_bundle_shared ]]; then
@@ -540,8 +550,6 @@ fi
     runtime_error "isolated and interactive data directories resolve to the same path"
 
 [[ $headless_root != "$source_game_root" && $headless_root != "$source_game_root/"* && $source_game_root != "$headless_root/"* ]] || runtime_error 'source game and instance runtime must be disjoint'
-# shellcheck source=headless-runtime.sh
-source "$script_dir/headless-runtime.sh"
 hr_init "$headless_root" "$headless_instance" "$game_executable" "$headless_data_home" \
     "${option_value[headless-execution-mode]}" "${option_value[headless-memory-reservation-mib]}" \
     "${option_value[headless-cpu-reservation]}" "${option_value[headless-queue-timeout-seconds]}" || runtime_error 'could not claim headless instance'
@@ -1138,7 +1146,11 @@ else
     combat_solver_dll_sha256="${combat_solver_dll_sha256%% *}"
     combat_solver_manifest_sha256="$(sha256sum -- "$combat_solver_manifest")"
     combat_solver_manifest_sha256="${combat_solver_manifest_sha256%% *}"
-    artifact_id="$(hr_snapshot_id "$source_game_root" "$combat_solver_dll" "$combat_solver_manifest" "$ritsu_source" "$ritsu_manifest_source")"
+    snapshot_id_args=("$source_game_root" "$combat_solver_dll" "$combat_solver_manifest" "$ritsu_source" "$ritsu_manifest_source")
+    if [[ -d $combat_solver_rust_kernel_dir ]]; then
+        snapshot_id_args+=("$combat_solver_rust_kernel_dir")
+    fi
+    artifact_id="$(hr_snapshot_id "${snapshot_id_args[@]}")"
 fi
 
 runtime_profile="${option_value[runtime-profile]}"
@@ -1223,7 +1235,7 @@ if ((option_value[reuse-only] == 1)) && [[ -z "$process_pid" ]]; then
 fi
 hr_acquire "$process_pid" "$process_identity_start_time" || runtime_error 'headless host admission failed'
 if [[ -z $process_pid ]]; then
-    hr_prepare_snapshot "$source_game_root" "$combat_solver_dll" "$combat_solver_manifest" "$ritsu_source" "$ritsu_manifest_source" "$artifact_id" || runtime_error 'could not prepare frozen game snapshot'
+    hr_prepare_snapshot "$source_game_root" "$combat_solver_dll" "$combat_solver_manifest" "$ritsu_source" "$ritsu_manifest_source" "$artifact_id" "$combat_solver_rust_kernel_dir" || runtime_error 'could not prepare frozen game snapshot'
 fi
 
 # Publish only after every process-safety check. An already-running protocol

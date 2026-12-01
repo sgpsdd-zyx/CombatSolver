@@ -9,12 +9,11 @@ using MegaCrit.Sts2.Core.Rooms;
 
 namespace CombatSolver.Api;
 
-internal static class PreCombatForecastWorker
+internal static partial class PreCombatForecastWorker
 {
     private const string RuntimeDirectoryName = ".combatsolver-precombat";
     private const string RuntimeMarkerName = ".combatsolver-precombat-owner";
     private const string RuntimeMarkerContents = "CombatSolver PreCombat API v1";
-    private const int KeepAliveIndefinitely = -1;
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly object RequestCancellationSync = new();
     private static CancellationTokenSource? _activeRequestCancellation;
@@ -24,10 +23,9 @@ internal static class PreCombatForecastWorker
     private static readonly object PinnedModSourcesSync = new();
     private static readonly Dictionary<string, PinnedModSource> PinnedModSources =
         new(StringComparer.Ordinal);
+    private static bool _modSourcesPinAttempted;
     private static WorkerSession? _session;
     private static string? _ownedRuntimeRoot;
-    private static CancellationTokenSource? _idleShutdown;
-    private static int _idleWorkerLifetimeMilliseconds = PreCombatForecastApi.DefaultWorkerIdleTimeoutMilliseconds;
     private static int _workerStartCount;
     private static int _workerReuseCount;
     private static int _workerBusy;
@@ -40,6 +38,35 @@ internal static class PreCombatForecastWorker
     internal static int WorkerStartCountForTesting => Volatile.Read(ref _workerStartCount);
 
     internal static int WorkerReuseCountForTesting => Volatile.Read(ref _workerReuseCount);
+
+    internal static void EnsureMainProcessModSourcesPinned()
+    {
+        if (Volatile.Read(ref _modSourcesPinAttempted)
+            || !OperatingSystem.IsWindows()
+            || Entry.IsPreCombatWorker)
+        {
+            return;
+        }
+
+        lock (PinnedModSourcesSync)
+        {
+            if (_modSourcesPinAttempted)
+                return;
+            try
+            {
+                PinMainProcessModSources();
+            }
+            catch (Exception ex)
+            {
+                Entry.Logger.Warn(
+                    $"[CombatSolver/PreCombatApi] MOD_SOURCE_PINNING_UNAVAILABLE error={ex}");
+            }
+            finally
+            {
+                Volatile.Write(ref _modSourcesPinAttempted, true);
+            }
+        }
+    }
 
     internal static void PinMainProcessModSources()
     {
@@ -96,11 +123,13 @@ internal static class PreCombatForecastWorker
             Entry.Logger.Info(
                 $"[CombatSolver/PreCombatApi] MOD_SOURCES_PINNED " +
                 $"mods={PinnedModSources.Count} sources={sourceIndex} root={pinnedRoot}");
+            Volatile.Write(ref _modSourcesPinAttempted, true);
         }
     }
 
     internal static string ResolvePinnedModSource(string id, string version, string sourcePath)
     {
+        EnsureMainProcessModSourcesPinned();
         string fullSourcePath = Path.GetFullPath(sourcePath);
         lock (PinnedModSourcesSync)
         {
@@ -193,15 +222,7 @@ internal static class PreCombatForecastWorker
             SetIdleWorkerLifetime(options.WorkerIdleTimeoutMilliseconds);
 
             string runtimeRoot = RuntimeRoot(snapshot.GameRoot);
-            string requestRoot = Path.Combine(runtimeRoot, "requests", requestId);
-            string snapshotPath = Path.Combine(requestRoot, "run.save.json");
             EnsureRuntimeRoot(runtimeRoot, snapshot.GameRoot);
-            Directory.CreateDirectory(requestRoot);
-            await File.WriteAllBytesAsync(
-                    snapshotPath,
-                    snapshot.SerializedPlanningRun ?? snapshot.SerializedRun,
-                    cancellationToken)
-                .ConfigureAwait(false);
 
             string sessionSignature = BuildSessionSignature(snapshot);
             WorkerSession? session = TryGetReusableSession(sessionSignature);
@@ -216,6 +237,14 @@ internal static class PreCombatForecastWorker
                 Interlocked.Increment(ref _workerReuseCount);
             }
             diagnosticLogPath = session.LogPath;
+            string requestRoot = Path.Combine(session.WorkerDataRoot, "precombat-requests", requestId);
+            string snapshotPath = Path.Combine(requestRoot, "run.save.json");
+            Directory.CreateDirectory(requestRoot);
+            await File.WriteAllBytesAsync(
+                    snapshotPath,
+                    snapshot.SerializedPlanningRun ?? snapshot.SerializedRun,
+                    cancellationToken)
+                .ConfigureAwait(false);
             DeleteIfExists(session.ResultPath);
             DeleteIfExists(session.ReadyPath);
 
@@ -256,7 +285,6 @@ internal static class PreCombatForecastWorker
                         MapPointType = step.MapPointType,
                     })
                     .ToArray(),
-                EnableNoGcRegionForTest = false,
                 HeadlessFastModeForTest = SolverDeploymentFastMode.Instant,
                 StopAfterInitialSolverResultAssertion = true,
                 ExitOnComplete = false,
@@ -488,6 +516,7 @@ internal static class PreCombatForecastWorker
         string sessionSignature,
         CancellationToken cancellationToken)
     {
+        EnsureMainProcessModSourcesPinned();
         string workerGameRoot = Path.Combine(runtimeRoot, "game");
         string sessionRoot = Path.Combine(runtimeRoot, "session");
         string roamingRoot = Path.Combine(sessionRoot, "Roaming");
@@ -512,6 +541,7 @@ internal static class PreCombatForecastWorker
             WorkerSession session = new(
                 sessionSignature,
                 StartWorker(workerExe, workerGameRoot, roamingRoot, localRoot, logPath),
+                workerDataRoot,
                 Path.Combine(workerDataRoot, "combat_solver_test_request.json"),
                 Path.Combine(workerDataRoot, "combat_solver_test_result.json"),
                 Path.Combine(workerDataRoot, "combat_solver_test_ready.json"),
@@ -539,70 +569,6 @@ internal static class PreCombatForecastWorker
         AudioMuted = false,
         IdleTimeoutMilliseconds = GetIdleTimeoutMilliseconds(),
     };
-
-    private static void ScheduleIdleShutdown(WorkerSession session)
-    {
-        CancelIdleShutdown();
-        int idleTimeoutMilliseconds = Volatile.Read(ref _idleWorkerLifetimeMilliseconds);
-        if (idleTimeoutMilliseconds == KeepAliveIndefinitely)
-            return;
-        CancellationTokenSource cancellation = new();
-        _idleShutdown = cancellation;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(idleTimeoutMilliseconds, cancellation.Token).ConfigureAwait(false);
-                await Gate.WaitAsync(cancellation.Token).ConfigureAwait(false);
-                try
-                {
-                    if (ReferenceEquals(_session, session))
-                    {
-                        Entry.Logger.Info(
-                            $"[CombatSolver/PreCombatApi] WORKER_IDLE_STOP pid={session.Process.Id} " +
-                            $"idle_ms={idleTimeoutMilliseconds}");
-                        StopCurrentSession();
-                    }
-                }
-                finally
-                {
-                    Gate.Release();
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // A new request or explicit panel close owns the next session transition.
-            }
-            catch (Exception ex)
-            {
-                Entry.Logger.Error($"[CombatSolver/PreCombatApi] WORKER_IDLE_STOP_FAILED exception={ex}");
-            }
-            finally
-            {
-                Interlocked.CompareExchange(ref _idleShutdown, null, cancellation);
-                cancellation.Dispose();
-            }
-        });
-    }
-
-    private static int? GetIdleTimeoutMilliseconds()
-    {
-        int value = Volatile.Read(ref _idleWorkerLifetimeMilliseconds);
-        return value == KeepAliveIndefinitely ? null : value;
-    }
-
-    private static void SetIdleWorkerLifetime(int? idleTimeoutMilliseconds) =>
-        Interlocked.Exchange(
-            ref _idleWorkerLifetimeMilliseconds,
-            idleTimeoutMilliseconds ?? KeepAliveIndefinitely);
-
-    private static void CancelIdleShutdown()
-    {
-        CancellationTokenSource? cancellation = Interlocked.Exchange(ref _idleShutdown, null);
-        if (cancellation is null)
-            return;
-        cancellation.Cancel();
-    }
 
     private static void InvalidateSession(WorkerSession session)
     {
@@ -980,6 +946,7 @@ internal static class PreCombatForecastWorker
     private sealed record WorkerSession(
         string Signature,
         Process Process,
+        string WorkerDataRoot,
         string RequestPath,
         string ResultPath,
         string ReadyPath,

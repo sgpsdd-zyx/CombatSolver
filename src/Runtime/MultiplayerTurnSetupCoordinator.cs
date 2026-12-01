@@ -1,4 +1,4 @@
-using CombatSolver.Engine.InCombat.Mirrors.Hooks.TurnStart;
+using MegaCrit.Sts2.Core.Models;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
@@ -68,11 +68,10 @@ internal static class MultiplayerTurnSetupCoordinator
             throw new InvalidOperationException("Pending turn-start relic changed before root capture.");
         // Arbitrary callbacks can retain private progress across the native await.
         // Their mid-hook state is not covered by this vanilla continuation contract.
-        if (AfterPlayerTurnStartMirrors.HasExternalRegistrations
-            || state.IterateHookListeners().Any(model => model.GetType().Assembly != typeof(ToastyMittens).Assembly
-                && AfterPlayerTurnStartMirrors.HasOverride(model)))
+        if (state.IterateHookListeners().Any(model => model.GetType().Assembly != typeof(ToastyMittens).Assembly
+                && model.GetType().GetMethod(nameof(AbstractModel.AfterPlayerTurnStart))?.DeclaringType != typeof(AbstractModel)))
             throw new NotSupportedException("Pending multiplayer turn-start choices with custom turn-start hooks are not supported.");
-        return new(pending.RelicIndex);
+        return new(pending.Player.Relics.Take(pending.RelicIndex).Count(relic => !relic.IsMelted));
     }
 
     internal static void Observe()
@@ -85,7 +84,6 @@ internal static class MultiplayerTurnSetupCoordinator
 
     internal static void PrepareForSceneExit()
     {
-        if (_pending != null) NativeChoiceRuntime.CancelActiveHandSelectionForSceneExit();
         Reset();
     }
 

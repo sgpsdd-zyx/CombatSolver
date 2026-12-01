@@ -23,10 +23,10 @@ R1/R2 的调用顺序与源码相符，应优先进入下一轮最小生产函�
 
 调用证据：
 
-- [最终池构造与截断](../../../../src/Search/CombatBeamSolver.Phases.cs#L2045)先补边界回退，再于第 2073 行调用 `Retention.RankFinal`。
-- [多人 RankFinal 入口](../../../../src/Search/CombatBeamSolver.BeamRetentionPolicy.cs#L479)直接分派到 [RankMultiplayerFinal](../../../../src/Search/CombatBeamSolver.Multiplayer.cs#L18)，排序后只留 `4 * BeamWidth`。
-- [多人最终选择](../../../../src/Search/CombatBeamSolver.FinalPlanOrdering.cs#L37)随后才检查 `enforcePotionDirectives`、`minimumPotionUses` 和 `RequireAtLeastOne`；筛空会明确抛出 `PotionPolicyUnsatisfiedException`。
-- [路线预览](../../../../src/Search/CombatBeamSolver.Phases.cs#L868)采用同样顺序，并在资格异常时跳过该次预览。
+- [最终池构造与截断](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.Phases.cs#L2045)先补边界回退，再于第 2073 行调用 `Retention.RankFinal`。
+- [多人 RankFinal 入口](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.BeamRetentionPolicy.cs#L479)直接分派到 [RankMultiplayerFinal](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.Multiplayer.cs#L18)，排序后只留 `4 * BeamWidth`。
+- [多人最终选择](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.FinalPlanOrdering.cs#L37)随后才检查 `enforcePotionDirectives`、`minimumPotionUses` 和 `RequireAtLeastOne`；筛空会明确抛出 `PotionPolicyUnsatisfiedException`。
+- [路线预览](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.Phases.cs#L868)采用同样顺序，并在资格异常时跳过该次预览。
 - [多人政策 Apply](../../../../src/Search/MultiplayerSearchPolicy.cs#L8)没有清除 `RequireAtLeastOne`，不能用“多人不走单人药水审计”排除这个入口。
 
 Pro 给出的宽度 1 反例中，四条零药路线在输出上优于第五条用药路线；先取四条再过滤，结果为空。逐槽强制指令的优先比较不能保护一个没有逐槽 Force、仅要求至少用一瓶的候选。补回药水回退发生在截断前，也不能保证其存活。
@@ -35,19 +35,19 @@ Pro 给出的宽度 1 反例中，四条零药路线在输出上优于第五条�
 
 ## R2：同次选路改变比较目标
 
-[RankMultiplayerFinal](../../../../src/Search/CombatBeamSolver.Multiplayer.cs#L20)先对未截断池创建 `MultiplayerPlanOrdering`；[FinalPlanOrdering.Select](../../../../src/Search/CombatBeamSolver.FinalPlanOrdering.cs#L47)对截断及资格过滤后的池再次创建。共同周期来自 [CreateMultiplayerOrdering](../../../../src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L20)对候选检查点深度的扫描。
+[RankMultiplayerFinal](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.Multiplayer.cs#L20)先对未截断池创建 `MultiplayerPlanOrdering`；[FinalPlanOrdering.Select](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.FinalPlanOrdering.cs#L47)对截断及资格过滤后的池再次创建。共同周期来自 [CreateMultiplayerOrdering](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L20)对候选检查点深度的扫描。
 
 当唯一浅候选被删掉，共同周期可以由 1 变成 2。旧周期下被裁掉的另一条路线，却没有机会参加新周期比较。Pro 的 A/B/C/D/S 例子展示排名翻转，加入 X 后展示被删除候选在新目标下优于最终选中者。该例所有候选均存活、非胜利且没有外部选择边界，未依赖特殊终局语义。
 
-[预算中断时加入上一层候选](../../../../src/Search/CombatBeamSolver.Phases.cs#L2067)允许混合深度输入，因此不能假定最终池总是同深度。已有[共同周期合同](../../../../tools/search/OfflineSearchHarness/MultiplayerEvaluationContracts.cs#L45)验证 `RankFinal` 和固定比较器，未贯穿这两次排序及中间过滤。
+[预算中断时加入上一层候选](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.Phases.cs#L2067)允许混合深度输入，因此不能假定最终池总是同深度。已有[共同周期合同](../../../../tools/search/OfflineSearchHarness/MultiplayerEvaluationContracts.cs#L45)验证 `RankFinal` 和固定比较器，未贯穿这两次排序及中间过滤。
 
 后续应在资格池上创建一次上下文，贯通本次截断、选择和结果周期元数据；下一次候选批次仍可以选择新的共同周期。不能把整场搜索永久锁在第 1 周期。
 
 ## R3：全队资源观察与本机风险
 
-[死亡阻止镜像](../../../../src/Engine/InCombat/Mirrors/Hooks/Death/DeathPreventerMirrors.cs#L13)知道实际受益者，但写入 [RecordDeathSaveRelicHpRestored / RecordDeathSavePotionHpRestored](../../../../src/Search/SimulatedCombatState.LongTermResources.cs#L60)时只传入回复量，累加同一个 `DeathSaveUseCount`。
+[死亡阻止镜像](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Engine/InCombat/Mirrors/Hooks/Death/DeathPreventerMirrors.cs#L13)知道实际受益者，但写入 [RecordDeathSaveRelicHpRestored / RecordDeathSavePotionHpRestored](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/SimulatedCombatState.LongTermResources.cs#L60)时只传入回复量，累加同一个 `DeathSaveUseCount`。
 
-[药水消费](../../../../src/Search/SimulatedCombatState.Potions.cs#L50)知道玩家，库存键为 `(Player, Slot)`；`PredictedPotionUse` 只保留槽位、药水 ID、代价和 automatic 标记。[快照](../../../../src/Search/CombatBeamSolver.StateEvaluation.cs#L507)与[周期观察](../../../../src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L12)使用全队计数。[比较器](../../../../src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L84)先比较救命次数，再比较本机逐周期超额。
+[药水消费](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/SimulatedCombatState.Potions.cs#L50)知道玩家，库存键为 `(Player, Slot)`；`PredictedPotionUse` 只保留槽位、药水 ID、代价和 automatic 标记。[快照](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.StateEvaluation.cs#L507)与[周期观察](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L12)使用全队计数。[比较器](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/src/Search/CombatBeamSolver.MultiplayerEvaluation.cs#L84)先比较救命次数，再比较本机逐周期超额。
 
 因此“本机 0 损、队友用一次救命资源”可能输给“本机扣 4 HP、全队未用救命资源”。这个排序后果有源码依据；哪种更符合用户偏好需要单独确定。自动消费仍从显式用药数量中扣除，不能把队友自动用药一概说成满足本机的显式用药要求。
 

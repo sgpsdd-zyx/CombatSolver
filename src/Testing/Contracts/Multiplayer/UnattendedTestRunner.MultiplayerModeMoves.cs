@@ -1,4 +1,5 @@
-using CombatSolver.Engine.InCombat.Simulation;
+using CombatSolver.HotKernel;
+using CombatSolver.HotSearch;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
@@ -33,24 +34,25 @@ internal sealed partial class UnattendedTestRunner
             }
             foreach (PowerModel power in combat.Creatures.SelectMany(creature => creature.Powers).ToArray())
                 await PowerCmd.Remove(power);
-            var check = new UnattendedMonsterMoveCheck { MonsterId = monsterId, MoveId = moveId };
-            var enemy = ResolveMonsterMoveTarget(combat, check);
-            MonsterModel monster = ConfigureMonsterMove(enemy, check);
-            CombatRootSnapshot root = CombatRootSnapshot.Capture(combat, multiplayerAdvisor: true);
-            var predicted = root.ForkSimulator();
-            var shadow = (SimulatedCombatState)predicted.State.CombatState;
-            var move = shadow.CurrentMonsterMoves().Single(value => value.Owner == enemy);
-            _ = MonsterMoveSemantics.ApplyForecastMove(predicted, shadow, move, local.Creature, new HashSet<uint>());
-            var expected = ContinuationStamp.CapturePredicted(local, predicted, root.StartTurnNumber,
-                root.Forecast, root.StartTurnNumber);
+            var enemy = combat.Enemies.Single(creature => creature.Monster?.GetType().Name == monsterId);
+            var monster = enemy.Monster!;
+            var machine = monster.MoveStateMachine ?? throw new InvalidOperationException("Missing monster machine.");
+            monster.SetMoveImmediate((MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine.MoveState)machine.States[moveId], true);
+            CombatRootSnapshot root = CombatRootSnapshot.Capture(combat);
+            var team = root.Team!;
+            var predicted = team.Fork();
+            int localSeat = team.LocalIndex;
+            int targetSlot = Enumerable.Range(0, predicted.State(localSeat).EnemyCount)
+                .Single(i => predicted.State(localSeat).Enemies[i].Vital.CombatId == enemy.CombatId);
+            var scratch = new HotExecScratch();
+            SimulateMove(predicted, targetSlot, scratch);
+            var expected = ContinuationStamp.CaptureTeam(team, predicted);
             await monster.PerformMove();
             await RunManager.Instance.ActionExecutor.FinishedExecutingActions();
             var actual = ContinuationStamp.CaptureLive(combat, multiplayerAdvisor: true);
             bool equal = expected.StateText == actual.StateText;
-            bool rootFrozen = ContinuationStamp.CapturePredicted(local, root.ForkSimulator(), root.StartTurnNumber,
-                root.Forecast, root.StartTurnNumber).StateText == root.ContinuationStamp.StateText;
-            bool forkEqual = ContinuationStamp.CapturePredicted(local, predicted.Fork(), root.StartTurnNumber,
-                root.Forecast, root.StartTurnNumber).StateText == expected.StateText;
+            bool rootFrozen = ContinuationStamp.CaptureTeam(team, team.Fork()) == root.ContinuationStamp;
+            bool forkEqual = ContinuationStamp.CaptureTeam(team, predicted.Fork()) == expected;
             results.Add(new { monsterId, moveId, equal, rootFrozen, forkEqual,
                 differences = expected.DescribeDifferences(actual, maximumDifferences: 16) });
             _writer.WriteGeneratedArtifact("multiplayer-mode-moves.json", new { mode = _request.GameMode, results });
@@ -60,4 +62,13 @@ internal sealed partial class UnattendedTestRunner
             _completedChecks.Add($"MultiplayerModeMove:{_request.GameMode}:{monsterId}:FullParty:Fork:Root");
         }
     }
+    private static void SimulateMove(HotTeamBranch branch, int target, HotExecScratch scratch)
+    {
+        int seat = branch.Root.LocalIndex;
+        using var focus = branch.EnterSeat(scratch, seat);
+        HotMonsters.ExecuteMonsterMove(ref branch.State(seat), ref branch.Cold(seat), branch.Root.Members[seat].Combat.Rules, scratch, target);
+        if (scratch.NeedsChoice) throw new InvalidOperationException("Mode move paused for a choice.");
+        branch.ShareBoard(seat);
+    }
+
 }

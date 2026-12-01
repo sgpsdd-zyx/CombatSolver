@@ -29,7 +29,6 @@ internal static partial class SolverController
         _combat.LatestStamp = search.Stamp;
         _combat.AdvisoryStale = LiveCombatStamp.Capture(search.State) != search.Stamp;
         _combat.PendingCompleteProjectionBaseline = null;
-        _combat.PendingManualProjectionBaseline = null;
         _combat.FullAutoEnabled = false;
         _combat.AdvisoryRoutes.Insert(0, result.BestNode.Actions.ToArray());
         if (_combat.AdvisoryRoutes.Count > 4) _combat.AdvisoryRoutes.RemoveAt(4);

@@ -1,3 +1,5 @@
+using CombatSolver.HotKernel;
+using CombatSolver.HotSearch;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Combat;
@@ -39,7 +41,7 @@ internal sealed partial class UnattendedTestRunner
                 [typeof(PlayerChoiceContext), typeof(Player), typeof(CardSelectorPrefs), typeof(Func<CardModel, bool>), typeof(AbstractModel)]),
             postfix: new HarmonyMethod(typeof(UnattendedTestRunner), nameof(MultiplayerTurnSetupChoicePostfix)));
         _multiplayerTurnSetupPatches.Patch(
-            AccessTools.Method(typeof(CombatBeamSolver), nameof(CombatBeamSolver.Solve)),
+            AccessTools.Method(typeof(MultiplayerHotSearch), nameof(MultiplayerHotSearch.Search)),
             prefix: new HarmonyMethod(typeof(UnattendedTestRunner), nameof(MultiplayerChoiceWorkerPrefix)));
         _multiplayerTurnSetupPatches.Patch(
             AccessTools.Method(typeof(NCardPlayQueue), "OnActionEnqueued"),

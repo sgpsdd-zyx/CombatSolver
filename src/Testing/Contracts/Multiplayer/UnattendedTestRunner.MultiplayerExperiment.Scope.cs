@@ -1,3 +1,5 @@
+using CombatSolver.HotKernel;
+using CombatSolver.HotSearch;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
@@ -53,13 +55,13 @@ internal sealed partial class UnattendedTestRunner
                 AccessTools.Method(typeof(MultiplayerSearchPolicy), nameof(MultiplayerSearchPolicy.Apply)),
                 postfix: new HarmonyMethod(typeof(ProtocolHost), nameof(ExperimentPolicyPostfix)));
             _multiplayerExperimentPatches.Patch(
-                AccessTools.Method(typeof(CombatBeamSolver), "SelectMultiplayerFinal"),
+                AccessTools.Method(typeof(MultiplayerHotSearch), nameof(MultiplayerHotSearch.Solve)),
                 postfix: new HarmonyMethod(typeof(ProtocolHost), nameof(ExperimentSelectedPostfix)));
             _multiplayerExperimentPatches.Patch(
-                AccessTools.Method(typeof(CombatBeamSolver), "MultiplayerFactsAt"),
+                AccessTools.Method(typeof(MultiplayerHotSearch), "Facts"),
                 postfix: new HarmonyMethod(typeof(ProtocolHost), nameof(ExperimentFactsPostfix)));
             _multiplayerExperimentPatches.Patch(
-                AccessTools.Method(typeof(CombatBeamSolver), nameof(CombatBeamSolver.Solve)),
+                AccessTools.Method(typeof(MultiplayerHotSearch), nameof(MultiplayerHotSearch.Search)),
                 prefix: new HarmonyMethod(typeof(ProtocolHost), nameof(ExperimentWorkerPrefix)));
             _multiplayerExperimentPatches.Patch(
                 AccessTools.Method(typeof(CardPileCmd), "ShuffleFtueCheck"),
@@ -107,14 +109,13 @@ internal sealed partial class UnattendedTestRunner
             MaximumObservedUnattributedDamage = 0;
         }
 
-        private static class ExperimentSelectionAccessor
+        private static void ExperimentSelectedPostfix(MultiplayerHotResult __result)
         {
-            internal static readonly AccessTools.FieldRef<CombatBeamSolver, MultiplayerPlanValue> SelectedFacts =
-                AccessTools.FieldRefAccess<CombatBeamSolver, MultiplayerPlanValue>("_selectedContribution");
+            var observed = __result.Best.Cycles;
+            while (observed != null && observed.Value.Cycle > __result.ComparisonCycle) observed = observed.Previous;
+            Host.SelectedExperimentFacts = observed?.Value.Cycle == __result.ComparisonCycle
+                ? observed.Value : __result.Best.Current;
         }
-
-        private static void ExperimentSelectedPostfix(CombatBeamSolver __instance)
-            => Host.SelectedExperimentFacts = ExperimentSelectionAccessor.SelectedFacts(__instance);
 
         private static void ExperimentFactsPostfix(MultiplayerPlanValue __result)
             => Host.MaximumObservedUnattributedDamage = Math.Max(

@@ -1,4 +1,5 @@
-using CombatSolver.Engine.InCombat.Simulation;
+using CombatSolver.HotKernel;
+using CombatSolver.HotSearch;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
@@ -43,11 +44,11 @@ internal sealed partial class UnattendedTestRunner
 
         SetStage("multiplayer_arrow_peer_setup");
         await NativePlay(FindActualHandCard(peer, "QUICK_SHOT", 0), enemy);
-        var root = CombatRootSnapshot.Capture(combat, multiplayerAdvisor: true);
-        var parent = root.ForkSimulator();
+        var root = CombatRootSnapshot.Capture(combat);
+        var team = root.Team!;
+        var parent = team.Fork();
         var sibling = parent.Fork();
         var child = parent.Fork();
-        var shadow = (SimulatedCombatState)child.State.CombatState;
         List<string> checks = [];
 
         void Check(bool passed, string name)
@@ -55,8 +56,27 @@ internal sealed partial class UnattendedTestRunner
             if (!passed) throw new InvalidOperationException("Multiplayer arrow contract: " + name);
             checks.Add(name);
         }
-        ContinuationStamp Predicted(CombatPredictionSimulator simulator)
-            => ContinuationStamp.CapturePredicted(local, simulator, root.StartTurnNumber, root.Forecast, root.StartTurnNumber);
+        ContinuationStamp Predicted(HotTeamBranch branch) => ContinuationStamp.CaptureTeam(branch.Root, branch);
+        int PowerIndex(HotTeamBranch branch, int seat)
+        {
+            var rules = branch.Root.Members[seat].Combat.Rules;
+            for (int i = 0; i < branch.State(seat).PowerCount; i++)
+            {
+                var power = branch.State(seat).Powers[i];
+                if (power.OwnerSlot == 3 && power.ApplierSlot == 0 && rules.Powers[power.PowerDefId].PowerId == HotPowerId.ImpaledPower)
+                    return i;
+            }
+            return -1;
+        }
+        (int Amount, int HitCounter, int ArrowCount)? Impaled(HotTeamBranch branch, Player owner)
+        {
+            int seat = combat.Players.ToList().IndexOf(owner);
+            int i = PowerIndex(branch, seat);
+            if (i < 0) return null;
+            var power = branch.State(seat).Powers[i];
+            int extra = branch.ImpaledTails.TryGetValue((seat, enemy.CombatId!.Value), out var tail) ? tail.Length : 0;
+            return (power.Amount, power.Aux0, (power.Aux1 >> 25) + extra);
+        }
         void Equal(string stage)
         {
             var expected = Predicted(child);
@@ -73,18 +93,27 @@ internal sealed partial class UnattendedTestRunner
             }
             checks.Add(stage + ":FullNativeState");
         }
-        void ArrowReferences(CombatPredictionSimulator branch)
+        void ArrowReferences(HotTeamBranch branch)
         {
-            foreach (ImpaledPower power in ((SimulatedCombatState)branch.State.CombatState).EffectivePowers().OfType<ImpaledPower>())
-                foreach (var arrow in power.Arrows)
-                    Check(arrow.owner.Creature == power.Applier
-                        && branch.State.GetPlayerCombatState(arrow.owner).Arrows.Contains(arrow), "arrow_reference_owner");
+            for (int seat = 0; seat < combat.Players.Count; seat++)
+            {
+                var native = enemy.Powers.OfType<ImpaledPower>().SingleOrDefault(power => power.Applier == combat.Players[seat].Creature);
+                if (native == null) { Check(PowerIndex(branch, seat) < 0, "absent_owner_power"); continue; }
+                int i = PowerIndex(branch, seat);
+                Check(i >= 0 && Impaled(branch, combat.Players[seat])?.ArrowCount == native.Arrows.Count, "owned_arrow_count");
+                for (int n = 0; n < Math.Min(5, native.Arrows.Count); n++)
+                    Check(((branch.State(seat).Powers[i].Aux1 >> (5 * n)) & 31) ==
+                        HotImportSupport.ArrowSlotIndex(combat.Players[seat].PlayerCombatState!.Arrows, native.Arrows[n]), "ordered_owned_arrow");
+            }
         }
         async Task Play(Player owner, string id, Creature? target)
         {
             SetStage("multiplayer_arrow_" + owner.NetId + "_" + id);
             CardModel card = FindActualHandCard(owner, id, 0);
-            PlaySimulatedCard(child, shadow, child.State.FindCard(card)!, target, combat.Enemies);
+            int seat = combat.Players.ToList().IndexOf(owner);
+            int hand = owner.PlayerCombatState!.Hand.Cards.ToList().IndexOf(card);
+            var move = HotAction.PlayCard(hand, target == null ? -1 : 0);
+            ApplyArrowFixtureAction(child, seat, move);
             await NativePlay(card, target);
             Equal(owner.NetId + ":" + id);
             ArrowReferences(child);
@@ -92,10 +121,10 @@ internal sealed partial class UnattendedTestRunner
 
         Equal("peer_only_root");
         await Play(local, "QUICK_SHOT", enemy);
-        Check(child.ImpaledBy(enemy, local) is { Amount: 1 } && child.ImpaledBy(enemy, peer) is { Amount: 1 },
+        Check(Impaled(child, local) is { Amount: 1 } && Impaled(child, peer) is { Amount: 1 },
             "distinct_applier_instances");
-        var bothRoot = CombatRootSnapshot.Capture(combat, multiplayerAdvisor: true);
-        var both = bothRoot.ForkSimulator();
+        var bothRoot = CombatRootSnapshot.Capture(combat);
+        var both = bothRoot.Team!.Fork();
         string bothInitial = Predicted(both).StateText;
         Check(bothInitial == ContinuationStamp.CaptureLive(combat, multiplayerAdvisor: true).StateText,
             "two_instance_root_native_state");
@@ -103,37 +132,39 @@ internal sealed partial class UnattendedTestRunner
 
         await Play(local, "QUIVER", null);
         await Play(local, "QUICK_SHOT", enemy);
-        Check(child.ImpaledBy(enemy, local) is { Amount: 1, Arrows.Count: 2 }
-            && child.ImpaledBy(enemy, peer) is { HitCounter: 3, Arrows.Count: 1 }, "same_applier_arrows_share_instance");
+        Check(Impaled(child, local) is { Amount: 1, ArrowCount: 2 }
+            && Impaled(child, peer) is { HitCounter: 3, ArrowCount: 1 }, "same_applier_arrows_share_instance");
 
-        shadow.Apply<ImpaledPower>(enemy, 2, local.Creature);
+        int actor = team.LocalIndex;
+        var scratch = new HotExecScratch { Team = child, TeamSeat = actor };
+        HotCombatEngine.ApplyPowerById(ref child.State(actor), ref child.Cold(actor), team.Members[actor].Combat.Rules,
+            scratch, 3, 0, HotPowerId.ImpaledPower, 2);
+        child.ShareBoard(actor);
         await PowerCmd.Apply<ImpaledPower>(new ThrowingPlayerChoiceContext(), enemy, 2, local.Creature, null);
         Equal("same_applier_power_stacking");
-        Check(child.ImpaledBy(enemy, local) is { Amount: 3 } && child.ImpaledBy(enemy, peer) is { Amount: 1 },
+        Check(Impaled(child, local) is { Amount: 3 } && Impaled(child, peer) is { Amount: 1 },
             "stacking_preserves_peer_amount");
         await Play(local, "STRIKE_FOOL", enemy);
         await Play(local, "STRIKE_FOOL", enemy);
-        Check(child.ImpaledBy(enemy, local) is { Arrows.Count: 1 }
-            && child.ImpaledBy(enemy, peer) is { HitCounter: 3, Arrows.Count: 1 }, "automatic_retrieval_is_per_applier");
-        var lastLocal = child.ImpaledBy(enemy, local)!;
-        child.DislodgeArrow(lastLocal, null);
-        child.RemoveEmptyImpaled(lastLocal);
+        Check(Impaled(child, local) is { ArrowCount: 1 }
+            && Impaled(child, peer) is { HitCounter: 3, ArrowCount: 1 }, "automatic_retrieval_is_per_applier");
+        child.DislodgeArrowsOnOwnerDeath(scratch, 0, 0, 0, 0);
+        child.ShareBoard(actor);
         await ArrowCmd.DislodgeArrow(enemy, local, new ThrowingPlayerChoiceContext(), null);
         Equal("local_removed_peer_retained");
-        Check(child.ImpaledBy(enemy, local) == null && child.ImpaledBy(enemy, peer) != null,
+        Check(Impaled(child, local) == null && Impaled(child, peer) != null,
             "removal_preserves_other_applier");
         await Play(local, "QUICK_SHOT", enemy);
-        Check(child.ImpaledBy(enemy, local) is { Amount: 1, HitCounter: 3 }, "reapplication_is_fresh_instance");
+        Check(Impaled(child, local) is { Amount: 1, HitCounter: 3 }, "reapplication_is_fresh_instance");
         for (int index = 0; index < 3; index++) await Play(peer, "STRIKE_FOOL", enemy);
-        Check(child.ImpaledBy(enemy, peer) == null && child.ImpaledBy(enemy, local) is { HitCounter: 3 },
+        Check(Impaled(child, peer) == null && Impaled(child, local) is { HitCounter: 3 },
             "peer_retrieval_preserves_local_counter");
 
         var descendant = child.Fork();
         ArrowReferences(descendant);
-        var childPower = child.ImpaledBy(enemy, local)!;
-        var descendantPower = descendant.ImpaledBy(enemy, local)!;
-        descendantPower.HitCounter--;
-        Check(childPower.HitCounter == 3 && !ReferenceEquals(childPower.Arrows[0], descendantPower.Arrows[0]),
+        int powerIndex = PowerIndex(descendant, actor);
+        descendant.State(actor).Powers[powerIndex].Aux0--;
+        Check(Impaled(child, local)?.HitCounter == 3 && Impaled(descendant, local)?.HitCounter == 2,
             "descendant_power_and_arrow_isolation");
         Check(Predicted(parent).StateText == root.ContinuationStamp.StateText
             && Predicted(sibling).StateText == root.ContinuationStamp.StateText
@@ -142,4 +173,17 @@ internal sealed partial class UnattendedTestRunner
         { passed = true, checks, nativeFullStateCompared = true, networkValidated = false });
         _completedChecks.Add("MultiplayerArrowOwnership:" + checks.Count + ":NativeState:PerApplier:Stack:Retrieve:Reapply:Fork");
     }
+    private static CardModel FindActualHandCard(Player owner, string id, int occurrence)
+        => owner.PlayerCombatState!.Hand.Cards.Where(card => card.Id.Entry == id).ElementAt(occurrence);
+
+    private static void ApplyArrowFixtureAction(HotTeamBranch branch, int seat, HotAction move)
+    {
+        var scratch = new HotExecScratch();
+        using var focus = branch.EnterSeat(scratch, seat);
+        var result = HotCombatEngine.Step(ref branch.State(seat), ref branch.Cold(seat),
+            branch.Root.Members[seat].Combat.Rules, scratch, move);
+        if (!result.Executed || result.NeedsChoice) throw new InvalidOperationException("Observed native card was not replayable.");
+        branch.ShareBoard(seat);
+    }
+
 }

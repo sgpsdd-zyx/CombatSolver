@@ -30,10 +30,11 @@ internal sealed record MultiplayerSearchPolicy(
     public SearchPolicySnapshot Apply(SearchPolicySnapshot policy)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(Horizon, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(Horizon, 14);
         return policy with
         {
             Multiplayer = this,
-            PrimaryIncumbents = null,
+            AdaptiveEscalationEnabled = false,
             IncludeTurnSetup = TurnSetup != null,
             IgnoreLongTermRewards = true,
             RelicTargets = [],
@@ -41,16 +42,7 @@ internal sealed record MultiplayerSearchPolicy(
             Act3BossStrategy = false,
             StopAtAcceptableBattleHpLoss = false,
             PredictPotionReward = false,
-            UseNoveltyPortfolio = false,
-            UseBeamWidthPortfolio = false,
-            EarlyTurnExplorationDepth = 0,
-            EarlyTurnExplorationBudgetMilliseconds = 0,
-            DevelopmentStrategy = null,
-            PortfolioExperiment = null,
-            NoveltySearch = null,
-            UseBossTempoSearch = false,
-            BossTempoSearch = null,
-            PreserveBossTempoHpTies = false,
+            EnableTurnBoundaryRollouts = false,
         };
     }
 }

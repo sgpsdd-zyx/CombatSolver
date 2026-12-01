@@ -1,7 +1,9 @@
-param(
+﻿param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
     [switch]$ForPublication,
+    [switch]$SkipRustKernel,
+    [switch]$SkipCopyMod,
     [string]$PrivateConfigDirectory = ""
 )
 
@@ -10,6 +12,15 @@ $solverRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $solverProject = Join-Path $solverRoot "CombatSolver.csproj"
 
 $buildArguments = @('build', $solverProject, '-c', $Configuration, '--nologo')
+if ($SkipCopyMod) {
+    $buildArguments += '-p:CopyModOnBuild=false'
+}
+if ($SkipRustKernel) {
+    $buildArguments += '-p:StageRustCombatKernelEnabled=false'
+}
+elseif ($ForPublication) {
+    $buildArguments += '-p:RequireRustCombatKernel=true'
+}
 if ($ForPublication) {
     $buildArguments += '-p:PublicationBuild=true'
     $configDirectory = if ([string]::IsNullOrWhiteSpace($PrivateConfigDirectory)) {
@@ -18,14 +29,10 @@ if ($ForPublication) {
         $PrivateConfigDirectory
     }
     $presenceProps = Join-Path $configDirectory 'presence.props'
-    $showcaseProps = Join-Path $configDirectory 'showcase.props'
-    foreach ($path in @($presenceProps, $showcaseProps)) {
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-            throw "发布构建缺少私有连接配置：$path"
-        }
+    if (-not (Test-Path -LiteralPath $presenceProps -PathType Leaf)) {
+        throw "发布构建缺少私有连接配置：$presenceProps"
     }
     $buildArguments += "-p:PresencePropsPath=$((Resolve-Path -LiteralPath $presenceProps).Path)"
-    $buildArguments += "-p:ShowcasePropsPath=$((Resolve-Path -LiteralPath $showcaseProps).Path)"
 }
 
 & dotnet @buildArguments

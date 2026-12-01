@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CombatSolver.HotSearch;
 using Godot;
 
 namespace CombatSolver;
@@ -76,6 +77,7 @@ internal sealed record SolverSettingsData
     public int? LegacyDeepMaxHandChoiceBranchesPerAction { get => null; init { if (!SearchMaxHandChoiceBranchesPerAction.HasValue) SearchMaxHandChoiceBranchesPerAction = value; } }
     public bool SolverDisabled { get; init; }
     public bool AutomaticCalculationEnabled { get; init; } = true;
+    public bool UseRustCombatKernel { get; init; } = true;
     public bool AutoEnableFullAuto { get; init; }
     public bool OnlineStatisticsEnabled { get; init; } = true;
     public bool StopFullAutoOnCombatEnd { get; init; }
@@ -83,10 +85,10 @@ internal sealed record SolverSettingsData
     public bool StopFullAutoOnWorseRecalculation { get; init; } = true;
     public bool EnableDetailedDiagnosticLogs { get; init; }
     public bool RetainAllCombatLogs { get; init; }
-    public bool ShowBattleDamagePerformanceHint { get; init; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShowBattleDamagePerformanceHint { get; init; }
     public bool ShowActTransitionBossHpStrategyHint { get; init; } = true;
     public bool ShowFinalBossHpStrategyHint { get; init; } = true;
-    public bool ShowNoveltyPortfolioHint { get; init; } = true;
     public bool ShowSpeedXWarning { get; init; } = true;
     public bool SearchCompletionNotificationsEnabled { get; init; } = true;
     public SolverSearchCompletionNotificationMode SearchCompletionNotificationMode { get; init; }
@@ -94,6 +96,8 @@ internal sealed record SolverSettingsData
     [JsonIgnore]
     public SolverPotionPolicy PotionPolicy { get; init; } = SolverPotionPolicy.Smart;
     public PersistedPotionDirective[] PotionDirectives { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? PotionHpThresholdOverrides { get; init; }
     public bool PredictPotionReward { get; init; }
     public bool RelicStrategyEnabled { get; init; } = true;
     public RelicCounterRule[] RelicCounterRules { get; init; } = [];
@@ -109,22 +113,26 @@ internal sealed record SolverSettingsData
     public int AcceptableBattleHpLoss { get; init; }
     public bool StopAtAcceptableBattleHpLoss { get; init; } = true;
     public int PerformanceMigrationVersion { get; init; }
-    public SolverPerformancePreset? PerformancePreset { get; init; } = SolverPerformancePreset.Medium;
+    public int MaxCombatSolveSeconds { get; init; } = SolverSettings.DefaultMaxCombatSolveSeconds;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SolverPerformancePreset? PerformancePreset { get; init; }
     public int? SearchMaxDegreeOfParallelism { get; init; }
-    public bool UseBeamWidthPortfolio { get; init; } = true;
-    public bool UseNoveltyPortfolio { get; init; }
-    public bool UseEarlyTurnExploration { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? SearchTimeLimitSeconds { get; init; }
-    public bool AutoConfigureServerGc { get; init; } = true;
-    public bool EnableNoGcRegion { get; init; } = true;
-    public double? NoGcRegionBudgetGigabytes { get; init; } = 16d;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SearchBeamWidth { get; init; }
-    // Legacy split fields are read for migration; new writes use Short/SearchBeamWidth.
+    // Legacy split fields are read for migration; new writes omit retired budget fields.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SearchPotionFreeBeamWidth { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SearchPotionBeamWidth { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SearchMaxExpandedNodes { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SearchMaxCardBranchesPerNode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SearchMaxPileChoiceBranchesPerAction { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SearchMaxHandChoiceBranchesPerAction { get; init; }
     public SolverDeploymentFastMode DeploymentFastMode { get; init; } = SolverDeploymentFastMode.FollowGame;
     public double? DeploymentInterActionDelaySeconds { get; init; }
@@ -149,8 +157,6 @@ internal sealed record SolverSettingsSnapshot(
     int AcceptableBattleHpLoss,
     int SearchMaxDegreeOfParallelism,
     SolverSearchProfile Profile,
-    bool EnableNoGcRegion,
-    long NoGcRegionBudgetBytes,
     SolverDeploymentFastMode DeploymentFastMode,
     double DeploymentInterActionDelaySeconds)
 {
@@ -160,23 +166,23 @@ internal sealed record SolverSettingsSnapshot(
     public GrowthValues GrowthBudgets { get; init; }
     public int? BrightestFlameMaxHpLossLimit { get; init; }
     public bool IgnoreLongTermRewards { get; init; }
-    public bool UseBeamWidthPortfolio { get; init; }
-    public bool UseNoveltyPortfolio { get; init; }
-    public bool UseEarlyTurnExploration { get; init; }
     public bool PredictPotionReward { get; init; }
+    public PotionHpThresholds PotionThresholds { get; init; } = PotionHpThresholds.Default;
+    public int MaxCombatSolveSeconds { get; init; } = SolverSettings.DefaultMaxCombatSolveSeconds;
+    public bool AdaptiveEscalationEnabled { get; init; } = true;
+    public bool UseRustCombatKernel { get; init; } = true;
 }
 
 internal static class SolverSettings
 {
-    public const double DefaultNoGcRegionBudgetGigabytes = 16d;
-    public const double MaximumNoGcRegionBudgetGigabytes = 256d;
+    public const int MinimumMaxCombatSolveSeconds = 1;
+    public const int MaximumMaxCombatSolveSeconds = 600;
+    public const int DefaultMaxCombatSolveSeconds = 30;
     public const int MaximumAcceptableBattleHpLoss = 100_000;
     public const float MinimumOverlayWidth = 400f;
     public const float MinimumOverlayHeight = 300f;
     public const float MaximumOverlaySize = 100_000f;
-    private const int UnifiedPerformanceMigrationVersion = 243;
-    private const int BeamWidthPortfolioDefaultMigrationVersion = 244;
-    internal const int CurrentPerformanceMigrationVersion = 246;
+    internal const int CurrentPerformanceMigrationVersion = 248;
     private static readonly SolverPerformanceValues LowPerformance = new(
         new SolverSearchProfile(
             BeamWidth: 45,
@@ -185,7 +191,7 @@ internal static class SolverSettings
             MaxPileChoiceBranchesPerAction: 12,
             MaxHandChoiceBranchesPerAction: 16,
             SoftTimeBudgetMilliseconds: 60_000));
-    private static readonly SolverPerformanceValues MediumPerformance = new(
+    private static SolverPerformanceValues MediumPerformance => new(
         SolverSearchProfile.Default);
     private static readonly SolverPerformanceValues HighPerformance = new(
         new SolverSearchProfile(
@@ -237,6 +243,8 @@ internal static class SolverSettings
                 ?? throw new InvalidDataException("CombatSolver settings file contained null.")
             : new SolverSettingsData();
         SolverSettingsData migrated = ApplyCurrentPerformanceMigration(loaded);
+        if (Entry.IsLiveAutoPilotMode)
+            migrated = migrated with { UseRustCombatKernel = false };
         Validate(migrated);
         lock (Sync)
         {
@@ -244,21 +252,8 @@ internal static class SolverSettings
             if (!persisted || migrated != loaded)
                 SaveLocked(migrated);
         }
-        RuntimeGcProfileSelection runtimeProfile = RuntimeGcProfile.Current;
-        SolverSettingsSnapshot effectiveSettings = Capture();
-        string runtimeProfileDescription =
-            $"[CombatSolver/Test] RUNTIME_GC_PROFILE clr={System.Environment.Version} " +
-            $"server_gc={runtimeProfile.IsServerGc.ToString().ToLowerInvariant()} " +
-            $"requested={JsonSerializer.Serialize(runtimeProfile.RequestedProfile)} " +
-            $"status={runtimeProfile.Status} " +
-            $"saved_no_gc_enabled={migrated.EnableNoGcRegion.ToString().ToLowerInvariant()} " +
-            $"effective_no_gc_enabled={effectiveSettings.EnableNoGcRegion.ToString().ToLowerInvariant()} " +
-            "profile_settings_persisted=false";
-        if (runtimeProfile.Status is RuntimeGcProfileStatus.ServerGcUnavailable
-            or RuntimeGcProfileStatus.UnknownProfile)
-            Entry.Logger.Warn(runtimeProfileDescription);
-        else
-            Entry.Logger.Info(runtimeProfileDescription);
+        SolverSettingsSnapshot effective = Capture();
+        int activeRelicCounterRules = effective.RelicCounterRules.Count(static rule => rule.Enabled);
         Entry.Logger.Info(
             $"[CombatSolver/Test] SETTINGS_LOADED persisted={persisted} " +
             $"automatic_calculation={migrated.AutomaticCalculationEnabled.ToString().ToLowerInvariant()} " +
@@ -269,8 +264,6 @@ internal static class SolverSettings
             $"stop_on_worse_recalculation={migrated.StopFullAutoOnWorseRecalculation} " +
             $"detailed_diagnostic_logs={migrated.EnableDetailedDiagnosticLogs} " +
             $"retain_all_combat_logs={migrated.RetainAllCombatLogs} " +
-            $"show_battle_damage_performance_hint={migrated.ShowBattleDamagePerformanceHint} " +
-            $"show_novelty_portfolio_hint={migrated.ShowNoveltyPortfolioHint} " +
             $"show_speedx_warning={migrated.ShowSpeedXWarning} " +
             $"act_transition_boss_hp_strategy={migrated.ActTransitionBossHpStrategy} " +
             $"final_boss_hp_strategy={migrated.FinalBossHpStrategy} " +
@@ -279,17 +272,39 @@ internal static class SolverSettings
             $"search_notification_mode={migrated.SearchCompletionNotificationMode} " +
             $"potion_policy={migrated.PotionPolicy} " +
             $"potion_directives={migrated.PotionDirectives.Length} " +
-            $"performance_preset={ResolvePerformancePreset(migrated)} " +
-            $"beam_width_portfolio={migrated.UseBeamWidthPortfolio.ToString().ToLowerInvariant()} " +
-            $"early_turn_exploration={migrated.UseEarlyTurnExploration.ToString().ToLowerInvariant()} " +
-            $"max_dop={Capture().SearchMaxDegreeOfParallelism} " +
-            $"search_budget_ms={Capture().Profile.SoftTimeBudgetMilliseconds} " +
-            $"no_gc_enabled={Capture().EnableNoGcRegion.ToString().ToLowerInvariant()} " +
-            $"no_gc_budget_bytes={Capture().NoGcRegionBudgetBytes} " +
+            $"potion_threshold_overrides={effective.PotionThresholds.Count} " +
+            $"relic_strategy_enabled={migrated.RelicStrategyEnabled.ToString().ToLowerInvariant()} " +
+            $"active_relic_counter_rules={activeRelicCounterRules} " +
+            $"growth_budgets={FormatGrowthBudgetsSummary(migrated.GrowthBudgets)} " +
+            $"ignore_long_term_rewards={migrated.IgnoreLongTermRewards.ToString().ToLowerInvariant()} " +
+            $"brightest_flame_max_hp_loss_limit={migrated.BrightestFlameMaxHpLossLimit?.ToString() ?? "-"} " +
+            $"max_combat_solve_seconds={effective.MaxCombatSolveSeconds} " +
+            $"use_rust_combat_kernel={migrated.UseRustCombatKernel} " +
+            $"max_dop={effective.SearchMaxDegreeOfParallelism} " +
+            $"search_budget_ms={effective.Profile.SoftTimeBudgetMilliseconds} " +
             $"deployment_fast_mode={migrated.DeploymentFastMode} " +
             $"deployment_delay_seconds={migrated.DeploymentInterActionDelaySeconds ?? 0d:0.###} " +
             $"overlay_theme={migrated.OverlayTheme} " +
             $"overlay_opacity={migrated.OverlayOpacity:0.##}");
+    }
+
+    private static string FormatGrowthBudgetsSummary(GrowthValues budgets)
+    {
+        if (!budgets.IsEnabled)
+            return "-";
+        List<string> parts = [];
+        foreach (GrowthSource source in Enum.GetValues<GrowthSource>())
+        {
+            int value = budgets.Get(source);
+            if (value > 0)
+                parts.Add($"{source}={value}");
+        }
+        foreach (KeyValuePair<string, int> entry in budgets.Extras.Entries)
+        {
+            if (entry.Value > 0)
+                parts.Add($"{entry.Key}={entry.Value}");
+        }
+        return parts.Count == 0 ? "-" : string.Join(",", parts);
     }
 
     public static SolverSettingsSnapshot Capture()
@@ -297,11 +312,6 @@ internal static class SolverSettings
         SolverSettingsData data = Current;
         SolverPerformanceValues performance = ResolvePerformanceValues(data);
         SolverSearchProfile profile = performance.Profile;
-        double noGcGigabytes = data.NoGcRegionBudgetGigabytes
-            ?? DefaultNoGcRegionBudgetGigabytes;
-        long noGcBytes = checked((long)Math.Round(
-            noGcGigabytes * 1_000_000_000d,
-            MidpointRounding.AwayFromZero));
         return new SolverSettingsSnapshot(
             data.SolverDisabled,
             data.StopFullAutoOnCombatEnd,
@@ -315,8 +325,6 @@ internal static class SolverSettings
             data.SearchMaxDegreeOfParallelism
                 ?? SolverWeights.DefaultSearchMaxDegreeOfParallelism,
             profile,
-            RuntimeGcProfile.Current.ResolveEnableNoGcRegion(data.EnableNoGcRegion),
-            noGcBytes,
             data.DeploymentFastMode,
             data.DeploymentInterActionDelaySeconds ?? 0d)
         {
@@ -326,10 +334,11 @@ internal static class SolverSettings
             StopAtAcceptableBattleHpLoss = data.StopAtAcceptableBattleHpLoss,
             BrightestFlameMaxHpLossLimit = data.BrightestFlameMaxHpLossLimit,
             IgnoreLongTermRewards = data.IgnoreLongTermRewards,
-            UseBeamWidthPortfolio = data.UseBeamWidthPortfolio,
-            UseNoveltyPortfolio = data.UseNoveltyPortfolio,
-            UseEarlyTurnExploration = data.UseEarlyTurnExploration,
             PredictPotionReward = data.PredictPotionReward,
+            PotionThresholds = ResolvePotionThresholds(data),
+            MaxCombatSolveSeconds = data.MaxCombatSolveSeconds,
+            AdaptiveEscalationEnabled = true,
+            UseRustCombatKernel = data.UseRustCombatKernel,
         };
     }
 
@@ -353,7 +362,16 @@ internal static class SolverSettings
     }
 
     public static SolverPerformanceValues ResolvePerformanceValues(SolverSettingsData data)
-        => ResolvePerformancePreset(data) switch
+    {
+        if (data.PerformancePreset == null && !HasExplicitPerformanceValues(data))
+        {
+            return new SolverPerformanceValues(
+                SolverSearchProfile.Default with
+                {
+                    SoftTimeBudgetMilliseconds = checked(data.MaxCombatSolveSeconds * 1000),
+                });
+        }
+        return ResolvePerformancePreset(data) switch
         {
             SolverPerformancePreset.Low => LowPerformance,
             SolverPerformancePreset.Medium => MediumPerformance,
@@ -362,6 +380,7 @@ internal static class SolverSettings
             SolverPerformancePreset.Custom => BuildCustomPerformance(data),
             _ => throw new ArgumentOutOfRangeException(nameof(data.PerformancePreset)),
         };
+    }
 
     public static SolverSettingsData ApplyPerformancePreset(
         SolverSettingsData data,
@@ -400,6 +419,34 @@ internal static class SolverSettings
             SaveLocked(data);
         }
     }
+
+    public static PotionHpThresholds ResolvePotionThresholds(SolverSettingsData data)
+        => PotionHpThresholds.FromDictionary(data.PotionHpThresholdOverrides);
+
+    public static SolverSettingsData ApplyPotionThresholdOverride(
+        SolverSettingsData data,
+        string potionId,
+        int? thresholdHp)
+    {
+        if (string.IsNullOrWhiteSpace(potionId))
+            throw new ArgumentException("Potion ID must not be empty.", nameof(potionId));
+
+        PotionHpThresholds current = ResolvePotionThresholds(data);
+        PotionHpThresholds updated = thresholdHp is { } value
+            ? current.WithOverride(potionId, value)
+            : current.WithoutOverride(potionId);
+        if (updated == current)
+            return data;
+        return data with
+        {
+            PotionHpThresholdOverrides = updated.ToDictionary(),
+        };
+    }
+
+    public static SolverSettingsData ClearAllPotionThresholdOverrides(SolverSettingsData data)
+        => ResolvePotionThresholds(data).IsEmpty
+            ? data
+            : data with { PotionHpThresholdOverrides = null };
 
     public static SolverPotionDirective ResolvePotionDirective(int slot, string potionId)
     {
@@ -473,6 +520,19 @@ internal static class SolverSettings
             _current = data;
     }
 
+    internal static void ApplyInMemoryOverride(SolverSettingsData data)
+    {
+        Validate(data);
+        lock (Sync)
+            _current = data;
+    }
+
+    internal static SolverSettingsData CreateLiveDefaults()
+        => CreateCurrentDefaults() with
+        {
+            UseRustCombatKernel = false,
+        };
+
     internal static SolverSettingsData RoundTripForTesting(SolverSettingsData data)
         => JsonSerializer.Deserialize<SolverSettingsData>(
                JsonSerializer.Serialize(data, JsonOptions),
@@ -532,6 +592,8 @@ internal static class SolverSettings
 
     private static void SaveLocked(SolverSettingsData data)
     {
+        if (Entry.IsLiveAutoPilotMode)
+            return;
         string path = ProjectSettings.GlobalizePath(SettingsUri);
         string directory = Path.GetDirectoryName(path)
             ?? throw new InvalidOperationException("CombatSolver settings path has no directory.");
@@ -547,16 +609,16 @@ internal static class SolverSettings
         _ = RelicCounterPolicy.ValidateAndCopy(data.RelicCounterRules);
         if (data.PerformanceMigrationVersion < 0)
             throw new InvalidDataException("PerformanceMigrationVersion must be non-negative.");
-        ValidateRange(data.SearchTimeLimitSeconds, 0.1d, 600d, nameof(data.SearchTimeLimitSeconds));
         ValidateRange(
-            data.NoGcRegionBudgetGigabytes,
-            1d,
-            MaximumNoGcRegionBudgetGigabytes,
-            nameof(data.NoGcRegionBudgetGigabytes));
+            data.MaxCombatSolveSeconds,
+            MinimumMaxCombatSolveSeconds,
+            MaximumMaxCombatSolveSeconds,
+            nameof(data.MaxCombatSolveSeconds));
+        ValidateRange(data.SearchTimeLimitSeconds, 0.1d, 600d, nameof(data.SearchTimeLimitSeconds));
         ValidateRange(
             data.SearchMaxDegreeOfParallelism,
             1,
-            SolverWeights.MaximumSearchMaxDegreeOfParallelism,
+            HotSearchConstants.MaximumSearchMaxDegreeOfParallelism,
             nameof(data.SearchMaxDegreeOfParallelism));
         ValidateRange(data.SearchBeamWidth, 1, 512, nameof(data.SearchBeamWidth));
         ValidateRange(data.SearchPotionFreeBeamWidth, 1, 256, nameof(data.SearchPotionFreeBeamWidth));
@@ -576,6 +638,7 @@ internal static class SolverSettings
         }
         if (!Enum.IsDefined(data.PotionPolicy))
             throw new InvalidDataException($"Unknown potion policy {data.PotionPolicy}.");
+        PotionHpThresholds.ValidateDictionary(data.PotionHpThresholdOverrides);
         if (!Enum.IsDefined(data.ActTransitionBossHpStrategy))
         {
             throw new InvalidDataException(
@@ -683,33 +746,28 @@ internal static class SolverSettings
         if (data.PerformanceMigrationVersion >= CurrentPerformanceMigrationVersion)
             return data;
 
-        SolverSettingsData migrated = data;
-        if (migrated.PerformanceMigrationVersion < UnifiedPerformanceMigrationVersion)
+        int solveSeconds = data.PerformanceMigrationVersion == 247
+            && data.MaxCombatSolveSeconds == 4
+                ? DefaultMaxCombatSolveSeconds
+                : data.MaxCombatSolveSeconds is >= MinimumMaxCombatSolveSeconds
+                  and <= MaximumMaxCombatSolveSeconds
+                    ? data.MaxCombatSolveSeconds
+                    : DefaultMaxCombatSolveSeconds;
+        return data with
         {
-            migrated = ApplyPerformancePreset(
-                migrated with
-                {
-                    PerformanceMigrationVersion = UnifiedPerformanceMigrationVersion,
-                    NoGcRegionBudgetGigabytes = DefaultNoGcRegionBudgetGigabytes,
-                },
-                SolverPerformancePreset.Medium);
-        }
-        if (migrated.PerformanceMigrationVersion < BeamWidthPortfolioDefaultMigrationVersion)
-        {
-            migrated = migrated with
-            {
-                PerformanceMigrationVersion = BeamWidthPortfolioDefaultMigrationVersion,
-                UseBeamWidthPortfolio = true,
-            };
-        }
-        if (migrated.PerformanceMigrationVersion < CurrentPerformanceMigrationVersion)
-        {
-            migrated = migrated with
-            {
-                PerformanceMigrationVersion = CurrentPerformanceMigrationVersion,
-            };
-        }
-        return migrated;
+            PerformanceMigrationVersion = CurrentPerformanceMigrationVersion,
+            MaxCombatSolveSeconds = solveSeconds,
+            PerformancePreset = null,
+            SearchTimeLimitSeconds = null,
+            SearchBeamWidth = null,
+            SearchPotionFreeBeamWidth = null,
+            SearchPotionBeamWidth = null,
+            SearchMaxExpandedNodes = null,
+            SearchMaxCardBranchesPerNode = null,
+            SearchMaxPileChoiceBranchesPerAction = null,
+            SearchMaxHandChoiceBranchesPerAction = null,
+            ShowBattleDamagePerformanceHint = false,
+        };
     }
 
     private static SolverPerformanceValues BuildCustomPerformance(SolverSettingsData data)

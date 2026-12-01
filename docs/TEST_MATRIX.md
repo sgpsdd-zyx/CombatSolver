@@ -1,46 +1,171 @@
 # CombatSolver 测试入口
 
-当前源码基于官方 `3677d4ca / 0.51.5`，多人 fork 0.51.7 已完成箭矢归属定向验证。[问题记录](archive/issues/multiplayer-arrows-20261114.md)维护本轮证据与限制；发布状态见[版本索引](releases/README.md)，[无人测试](HEADLESS_TESTING.md)维护分层口径。
+多人离线入口为 `OfflineSearchHarness --verify-hot-team`。双人原生局面覆盖箭矢归属、群攻、队友额外回合、跨角色用药及本机选路。范围与本轮执行结果见[合并预检](archive/strategy/upstream-106-preflight-20261201.md)。
 
-## 2026-11-14 箭矢归属修复
+## 多人 0.114 原生对照
 
-游戏0.113.0 / RitsuLib0.6.13 / macOS arm64。`MULTIPLAYER-ARROW-OWNERSHIP` 在未改生产源码上复现问题包同一异常，修复后44项断言通过：双愚者同目标、按施加者叠加、各自命中计数与拔箭、移除后重新施加、完整全队原生状态和父/兄弟/后代隔离。`FOOL-BRANCH-STATE` 单人哨兵通过。两个隔离进程均由启动器删除实例；未运行原包恢复、真实联机、可见游戏或完整发布门禁。可重跑输入为[多人箭矢夹具](../coverage/fixtures/scenarios/state/multiplayer-arrow-ownership.json)，runId见[归档](archive/issues/multiplayer-arrows-20261114.md)。
+本轮通过的游戏宿主场景包括 `MULTIPLAYER-TOASTY-CONTROLS`、`MULTIPLAYER-ARROW-OWNERSHIP`、`MULTIPLAYER-SHARED-DAMAGE`、`MULTIPLAYER-RELIC-OWNERSHIP` 与标准模式 `MULTIPLAYER-MODE-MOVES`。额外回合覆盖仅队友、仅本机和双方参加三种情况。离线 `--verify-hot-team-block` 用本机与队友不同的敏捷值和队友脆弱对照三张格挡牌。历史单人验证按各自版本列在下方。
 
-## 2026-11-14 官方0.51.5合并（历史批次）
+## 1.0.6 Var0 精度导入、Wither 扣血与 12 张动态计算牌差值去重
 
-游戏0.113.0 / RitsuLib0.6.13 / macOS arm64。13项原生请求全部通过，包含选牌Fork完整历史、回合能力/怪物死亡差分、单人T2原生选牌续用（Reused=true、UnexpectedReplans=0）和多人手动控制。82项多人兼容、32项贡献合同通过，输入和runId见[结构化证据](archive/strategy/upstream-0515-merge-20261114-evidence.json)。一个无头实例由启动器清理。RitsuLib版本依据该批原始启动日志更正，旧文档误记为0.6.12；本段不是箭矢修复后的复测。
+`--verify-hot-import`（5/5 实机 `sts2.dll` 导入回归）、`--verify-strategy-policies`（5/5 suites、31/31 checks）、`--verify-hot-parity --dop 8`（Gate A 19/19、Gate B1 6 角色 246 步、Gate B2 DOP1==DOP8、Gate C `1,269,741 trans/s`, `0.0 B/step`）、`--check-hot-layout`（7/7）、`--audit-hot-coverage`（0 gaps, 185/185）、发布安全门禁、工具/覆盖率/文档与 6/6 独立检查全绿记录见[历史卷 39](archive/testing/volume-39.md)。
 
-主项目和离线宿主Release零警告/错误；Bash/PowerShell职责门禁均通过（270 Search文件），CoverageCatalog3437项无未分析与必需证据缺口，coverage布局653数据/601fixture/38组通过。GC portable-runtime前三项完成，第四项因未建立实际1GB NoGC区域失败，后续项未执行；不降低断言或据此承诺性能。真实联机、可见UI/性能、完整门禁、Windows/Linux运行未验证。
+## 1.0.5 偷窃遭遇保牌保钱修复与 C# `HotKernel` 语义对拍
 
-官方测试原文见[卷27](archive/testing/volume-27.md)和[卷28](archive/testing/volume-28.md)，不是fork本轮证据。
+`--verify-strategy-policies`（5/5 suites、31/31 checks，含 Suite E `E0`–`E5` 偷窃遭遇端到端合同）、`--verify-hot-parity --dop 8`（Gate A 19/19、Gate B1 6 角色 246 步、Gate B2 DOP1==DOP8、Gate C `1,233,764 trans/s`, `0.0 B/step`）、`--check-hot-layout`、`--audit-hot-coverage`（0 gaps, 185/185）、发布安全门禁与 6/6 独立检查全绿记录见[历史卷 38](archive/testing/volume-38.md)。
 
-## 2026-11-13 历史状态
+## 1.0.4 原生 Rust 并行战斗内核集成与审计加固
 
-游戏0.113.0 / RitsuLib0.6.12 / macOS arm64。主项目和离线宿主Release零警告、零错误；Bash/PowerShell职责门禁通过（270 Search文件），工具盘点322文件/38项目通过，coverage布局通过（650数据、598fixture、38组），CoverageCatalog3437项无未分析及必需证据缺口。
+Rust 工作区 Release 测试（`sts2-kernel` 14/14、`sts2-ffi` 10/10、`sts2-search` 29+35 全通过）、带 `sts2_combat_rs.dll` 的发布安全门禁、无 Cargo 托管回退构建、6/6 独立检查与 `--verify-hot-parity` / `--verify-strategy-policies`（25/25）全绿记录见[历史卷 37](archive/testing/volume-37.md)。
 
-10个原生请求通过；82项多人兼容、32项贡献合同、死亡/复活与手动重算通过。两个单人固定根与独立构建官方比较，177个非计时字段和完整路线一致。原生输入、runId、失败与清理见[证据](archive/strategy/upstream-0513-merge-20261113-evidence.json)和[请求](archive/strategy/upstream-0513-merge-20261113-inputs.json)。旧测试与上游测试不是本轮证据。
-
-## 2026-11-13 覆盖
-
-- L0：Release构建、结构规则、文档/工具/coverage布局检查，CoverageCatalog状态与分支读取验证。
-- L2：多人逐玩家新增状态的根/Fork/生产键/完整续用对账、额外回合来源、多目标模式结算；覆盖死亡队友监听隔离。
-- 搜索：单人官方同根短搜对照、多人兼容合同与贡献政策哨兵，验证首领追加成员被多人政策清空。
-- 原生无头：最小请求按批复用隔离实例；扩展注册测试必须位于新进程首项。单项不超过120秒，所有实例已由启动器清理。
-
-## 可重跑入口
-
-```bash
-dotnet build CombatSolver.csproj -c Release -p:CopyModOnBuild=false
-dotnet build tools/search/OfflineSearchHarness/OfflineSearchHarness.csproj -c Release
-./tools/testing/run-unattended-test-macos.sh <request.json> --timeout-seconds 120 --cleanup-instance-on-exit
-./tools/inspection/verify-refactor-boundaries.sh
-python3 tools/inspection/verify-documentation.py
-python3 tools/inspection/verify-tools.py
-python3 tools/inspection/verify-coverage.py
+```text
+./tools/testing/run-unattended-test.sh --verify-in-combat-rust-kernel-contract --cleanup-instance-on-exit
+pwsh -NoProfile -File tools\testing\run-unattended-test.ps1 -VerifyInCombatRustKernelContract -CleanupInstanceOnExit
 ```
 
-离线宿主仍依赖对应游戏和 RitsuLib 程序集，只产搜索指标或限定的托管合同；不替代原生运行时差分。详细命令见[离线搜索宿主](OFFLINE_SEARCH_HARNESS.md)。Windows/Linux 原生入口分别为 `tools/testing/run-unattended-test.ps1` / `.sh`，必须带实例清理开关。
+## 1.0.3 STS2 v0.114.0 适配与安全加固
 
-## 历史与边界
+v0.114.0 全实体零缺口审计、800 场零差异差分模糊、200 场零重算实机部署压测、发布二进制安全扫描与全量门禁见[历史卷 36](archive/testing/volume-36.md)。
 
-[上一公开 fork 验证](archive/testing/multiplayer-0502-20261009.md)与[官方 0.51.3 测试入口](archive/testing/upstream-0513-20261113.md)分别归档。真实联机、可见 UI/帧时间、Windows/Linux 实机、完整第三方栈、干净安装和完整发布门禁不在本轮范围。
+## 1.0.2 搜索策略调优与高风险战斗重算清零
+
+2,600 场全绿差分模糊（4 种子零差异零崩溃）、400 场零重算实机部署模拟、170 局搜索质量与耗时对照及 4 项快速内核/策略门禁见[历史卷 35](archive/testing/volume-35.md)。
+
+## 1.0.1 策略通路恢复与高风险重算清零
+
+全部 25 项策略端到端合同、双 500 场差分模糊（`seed=4026` high-risk 与 `seed=3026` all）、`seed=4026` 高风险 300 场部署零重算与 `seed=9001` 120 场零重算验证见[历史卷 34](archive/testing/volume-34.md)。
+
+## 1.0.0 新一代高速引擎与 0.113.1 适配
+
+架构/工具门禁、离线内核自洽与确定性、120 场零计划外重算部署压测、300 场差分模糊、离线提速对照及无头首战卡顿验证见[历史卷 33](archive/testing/volume-33.md)。
+
+## 0.51.9 愚者能力牌路线优化
+
+能力牌登记、万事无忧的触发合同及愚者整场对照见[历史卷 32](archive/testing/volume-32.md)。
+
+## 0.51.8 治疗补丁启动修复
+
+治疗后置补丁加载时的求解、治疗原生差分和日志包回执合同见[历史卷 31](archive/testing/volume-31.md)。
+
+## 0.51.7 薄荷尖塔兼容与诊断取证
+
+真实薄荷尖塔与 BaseLib 的原生差分、诊断 ZIP 和上传回执合同见[历史卷 30](archive/testing/volume-30.md)。
+
+## 0.51.6 社区 PR 与工具整合
+
+原生差分、离线合同、独立检查和测试工具的复跑入口见[历史卷 29](archive/testing/volume-29.md)。
+
+## 0.51.5 结算顺序与运行时交接
+
+定向原生差分、第二回合续用、便携 GC 合同及未验证项见[历史卷 28](archive/testing/volume-28.md#0515-结算顺序与运行时交接)。
+
+## 0.51.4 战斗逻辑与选牌续接
+
+5 项定向原生验证、复跑入口和未验证项见[历史卷 27](archive/testing/volume-27.md#0514-战斗逻辑与选牌续接)。
+
+## 0.51.3 同牌多减益与部署异常
+
+本轮三项定向原生差分、复跑入口及待定位的原生飞刀异常见[历史卷 26](archive/testing/volume-26.md#0513-同牌多减益与部署异常)。
+
+## 0.51.2 属性削减与诅咒持续时间
+
+0.51.2 的族母、诅咒持续时间、仪式兽最小差分及验证范围见[历史卷 25](archive/testing/volume-25.md#0512-属性削减与诅咒持续时间)。
+
+## 0.113 实例状态与 RNG 问题包
+
+0.51.1 的最小差分、失败记录与验证范围见[历史卷 24](archive/testing/volume-24.md#0113-实例状态与-rng-问题包)。
+
+## 0.113 Part 2：恐惧与极速
+
+0.51.1 的领域、怪物、随机生成、六角色集成、续用与恢复证据见[历史卷 24](archive/testing/volume-24.md#0113-part-2恐惧与极速)。
+
+## 请求预算显示
+
+0.51.0 定稿的验证结果、复跑入口、失败与未验证项见[历史卷 23](archive/testing/volume-23.md#请求预算显示)。
+
+## v0.113.0 标准模式适配
+
+0.51.0 定稿的验证结果、复跑入口、失败与未验证项见[历史卷 23](archive/testing/volume-23.md#v01130-标准模式适配)。
+
+## 首领卖血预算搜索
+
+0.51.0 定稿的验证结果、复跑入口、失败与未验证项见[历史卷 23](archive/testing/volume-23.md#首领卖血预算搜索)。
+
+## 社区批次 Q010 与组合补搜
+
+现行组合入口按共享节点与时间准入，执行期间在每批提交边界处理内存预约、回收和停止。原包 SearchOnly、Beam 组合检查及真实 CLR 合同的结果、失败与未验证项见 [历史卷 20](archive/testing/volume-20.md#社区批次-q010-与组合补搜)。
+
+## 0.50.1 智能药水机会成本
+
+终局单药／双药低收益拒绝与 Force、奖励抵扣、原价高收益哨兵历史结果见[问题记录](issues/potion-opportunity-20261006.md)（原生 runId `d9629992ac31423586c7465510c18f6d` Passed，旧独立检查脚本已随旧栈退出当前树）。
+
+## 社区批次 Q015：路线保留
+
+0.51.0 定稿的验证结果、复跑入口、失败与未验证项见[历史卷 23](archive/testing/volume-23.md#社区批次-q015路线保留)。
+
+## 社区批次 Q013 同根哨兵与部署夹具
+
+0.51.0 定稿的验证结果、复跑入口、失败与未验证项见[历史卷 23](archive/testing/volume-23.md#社区批次-q013-同根哨兵与部署夹具)。
+
+## 开局药水补搜准入
+
+固定两槽满栏，使用原版奖励 RNG 捕获确定掉药／不掉药的搜索根。`SMART-OPENING-POTION-ADMISSION` 覆盖低损共同准入与换药抵扣，`SMART-OPENING-POTION-VALUE` 覆盖原价省血边界。失败基线、最终结果与验证范围见 [历史卷 20](archive/testing/volume-20.md#开局药水补搜准入)。
+
+```text
+pwsh -NoProfile -File tools/testing/run-unattended-test.ps1 -ScenarioId SMART-OPENING-POTION-ADMISSION -CharacterId SILENT -EncounterId FUZZY_WURM_CRAWLER_WEAK -EnemyCurrentHp 1000 -EnableNoGcRegionForTest 0 -TimeoutSeconds 120 -CleanupInstanceOnExit
+./tools/testing/run-unattended-test.sh --scenario-id SMART-OPENING-POTION-ADMISSION --character-id SILENT --encounter-id FUZZY_WURM_CRAWLER_WEAK --enemy-current-hp 1000 --enable-no-gc-region-for-test 0 --timeout-seconds 120 --cleanup-instance-on-exit
+```
+
+将 ScenarioId 改为 `SMART-OPENING-POTION-VALUE` 可单独执行原价省血边界。
+
+## 0.49.1 日志站硬逻辑（2026-10-04）
+
+强制结束回合选牌、群体 Power、死亡金币回调、延迟能量／等离子球、开局小刀、回合末自动出牌、行动意图、资源隔离、反应格挡和界面归属的原生差分见 [逐类验收](issues/0.49.1-hardbugs-20261004.md#原生验收证据)。该记录保留失败基线、runId、复跑入口、第三方边界及未验证项；生产部署合同包含增量验证和计划外重算断言。
+
+0.49.2 内容性 Mod 失败分类的原生合同、完整命令及未验证范围见[历史卷19](archive/testing/volume-19.md)。
+
+## 0.49.1 内存提交回归（2026-10-04，历史）
+
+旧 NoGC / 默认 GC 回收检查记录、固定报告身份与触发窗口保留在[排查记录](issues/0.49.0-memory-commit-regression-20261004.md)；对应 `SearchGcPolicy` 与独立检查已随 HotKernel v2 退役。
+
+## PR #203 的机制合同
+
+金币、最大生命回复与遗物间接回复的贡献者证据见 [专题记录](performance/gold-max-hp-healing-20261003.md)。独立场景为 `GOLD-HEALING-MECHANISMS`、`MAX-HP-HEALING-CALLBACKS`、`FEED-MAX-HP-CAP`、`RELIC-MAX-HP-HEALING-BOUNDS` 和 `AXEBOT-JOSS-DEFERRED-FORK`，均从平台原生无人入口运行，使用 IRONCLAD、FUZZY_WURM_CRAWLER_WEAK、120 秒上限及实例清理。原作者结果与本轮合并验证分别记账。
+
+金币和回复合同同时传 `-EvidenceDirectory .local/validation/pr203/<场景>`（Bash：`--evidence-directory`），初始生命为 50/80。金纸合同还传 `-RelicsPath coverage/fixtures/regressions/axebot/axebot-joss-deferred-relics.json`（Bash：`--relics-path`）。搜索阶段顺序合同为 `KNOWN-HEALING-MEMBERS` 和 `KNOWN-HEALING-OPENING`，使用 SILENT；受影响的固定前缀合同使用 IRONCLAD，强制结束回合牌合同使用 REGENT。
+
+## 当前矩阵命令
+
+矩阵启动器只读取本节的平台原生命令；历史记录不作为自动执行清单。以下两项分别检查稳定根捕获 + `HotRootBundle` Pack/Unpack 往返合同，以及原版铁甲战士整场自动部署。需要当前游戏及 RitsuLib 路径，矩阵启动器统一管理实例并在结束时清理。
+
+```powershell
+pwsh -NoProfile -File tools\testing\run-unattended-test.ps1 -ScenarioId COMBAT-ROOT-SNAPSHOT-CONTRACT -CharacterId IRONCLAD -EncounterId FUZZY_WURM_CRAWLER_WEAK -VerifyCombatRootSnapshot -StopAfterCombatRootSnapshotAssertion -HeadlessFastModeForTest Instant -TimeoutSeconds 120
+pwsh -NoProfile -File tools\testing\run-unattended-test.ps1 -ScenarioId IRONCLAD-AUTO-DEPLOY-CONTRACT -CharacterId IRONCLAD -EncounterId FUZZY_WURM_CRAWLER_WEAK -VerifyCombatRootSnapshot -HeadlessFastModeForTest Instant -DeploymentFastModeForTest Instant -DeploymentInterActionDelaySecondsForTest 0 -TimeoutSeconds 120
+```
+
+```bash
+./tools/testing/run-unattended-test.sh --scenario-id COMBAT-ROOT-SNAPSHOT-CONTRACT --character-id IRONCLAD --encounter-id FUZZY_WURM_CRAWLER_WEAK --verify-combat-root-snapshot --stop-after-combat-root-snapshot-assertion --headless-fast-mode-for-test Instant --timeout-seconds 120
+./tools/testing/run-unattended-test.sh --scenario-id IRONCLAD-AUTO-DEPLOY-CONTRACT --character-id IRONCLAD --encounter-id FUZZY_WURM_CRAWLER_WEAK --verify-combat-root-snapshot --headless-fast-mode-for-test Instant --deployment-fast-mode-for-test Instant --deployment-inter-action-delay-seconds-for-test 0 --timeout-seconds 120
+```
+
+
+## 0.48.0 硬错误机制合同
+
+历史结果和复跑命令见[历史卷 22](archive/testing/volume-22.md)。
+
+## 社区批次 B013 回归夹具（2026-10-03，Refs #172）
+
+PR #204 五项夹具原记录、变基复跑与哨兵明细见[历史归档](archive/testing/pr203-204-b013-20261004.md#社区批次-b013-回归夹具2026-10-03refs-172)。
+
+## PR #203、#204 合并验收（2026-10-04）
+
+13 项无头验收 runId、真实 CLR 工具与 L0 门禁完整明细见[历史归档](archive/testing/pr203-204-b013-20261004.md#pr-203204-合并验收2026-10-04)。
+
+
+## 性能研究分支
+
+既有组件、药水、魂枢及未达标原型的合同与历史结果见[历史卷18](archive/testing/volume-18.md)。PR #207最新上游整合、逐次ABBA、23根品质回归及NoGC波动/超时限制见[当前验收](archive/performance/upstream-0500/pr207-upstream-0494-integration-20261005.md)。
+
+## 手牌上限状态一致性（PR #224）
+
+原版根／Fork 合同与贡献者的动态上限及耗时证据见[历史卷21](archive/testing/volume-21.md#手牌上限状态一致性pr-224)。

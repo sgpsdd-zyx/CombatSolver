@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using CombatSolver.Engine.Common;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
@@ -281,12 +282,13 @@ internal static class CombatBugReportExporter
         CombatState state,
         string label,
         SolverResult? result,
-        string replanAudit)
+        string replanAudit,
+        string? precomputedStateText = null)
     {
         if (!NGame.IsMainThread())
             throw new InvalidOperationException("战斗取证只能从游戏主线程采集。");
         EnsureSession(state);
-        RecordCheckpointCore(state, label, result, replanAudit);
+        RecordCheckpointCore(state, label, result, replanAudit, precomputedStateText);
     }
 
     internal static ReplayCheckpointMaterial CaptureReplayCheckpoint(CombatState state)
@@ -322,9 +324,6 @@ internal static class CombatBugReportExporter
             SerializeNativeCombatState(CaptureNativeCombatState(state)),
             continuation);
     }
-
-    internal static JsonElement CaptureShowcaseObjectState(object value)
-        => JsonSerializer.SerializeToElement(CaptureObjectFields(value), JsonOptions);
 
     public static Task CompleteCombat(string reason, SolverResult? result, string replanAudit)
     {
@@ -375,8 +374,7 @@ internal static class CombatBugReportExporter
         string reportId = submissionId ?? Guid.NewGuid().ToString("N");
         string reportJson = CombatBugReportMetadata.Serialize(reportId, playerDescription,
             (_currentSession ?? _lastSession)?.ReportCombat,
-            SolverController.CaptureBugReportClassificationForExport(),
-            SolverController.ManualProjectionComparisonForExport);
+            SolverController.CaptureBugReportClassificationForExport());
         string environmentJson = JsonSerializer.Serialize(new
         {
             schemaVersion = 2,
@@ -500,7 +498,7 @@ internal static class CombatBugReportExporter
             AddBytes(
                 archive,
                 $"{root}/checkpoints/{checkpoint.Name}",
-                checkpoint.MetadataJsonUtf8);
+                SanitizeUtf8UserProfilePaths(checkpoint.MetadataJsonUtf8));
             AddBytes(
                 archive,
                 $"{root}/replay-state/{checkpoint.Name}",
@@ -543,8 +541,8 @@ internal static class CombatBugReportExporter
             detailScope = "current_or_most_recent_combat", previousCombatScope = "summary_only",
         }, JsonOptions));
         AddText(archive, "diagnostics/logs/history.json", JsonSerializer.Serialize(logs.History, JsonOptions));
-        AddLogChunks(archive, "diagnostics/logs/combat", logs.Events.JsonLines);
-        AddLogChunks(archive, "diagnostics/logs/process", logs.Process.JsonLines);
+        AddLogChunks(archive, "diagnostics/logs/combat", SanitizeUtf8UserProfilePaths(logs.Events.JsonLines));
+        AddLogChunks(archive, "diagnostics/logs/process", SanitizeUtf8UserProfilePaths(logs.Process.JsonLines));
     }
 
     private static void AddLogChunks(ZipArchive archive, string root, byte[] bytes)
@@ -573,7 +571,7 @@ internal static class CombatBugReportExporter
     }
 
     private static void RecordCheckpointCore(
-        CombatState state, string label, SolverResult? result, string replanAudit)
+        CombatState state, string label, SolverResult? result, string replanAudit, string? precomputedStateText = null)
     {
         ForensicSession session = _currentSession
             ?? throw new InvalidOperationException("Missing forensic session.");
@@ -592,7 +590,7 @@ internal static class CombatBugReportExporter
         bool queued = false;
         try
         {
-            CaptureCheckpointCore(state, label, result, replanAudit);
+            CaptureCheckpointCore(state, label, result, replanAudit, precomputedStateText);
             queued = true;
         }
         catch (Exception error) when (error is InvalidOperationException or NotSupportedException or JsonException or IOException)
@@ -613,7 +611,8 @@ internal static class CombatBugReportExporter
         CombatState state,
         string label,
         SolverResult? result,
-        string replanAudit)
+        string replanAudit,
+        string? precomputedStateText = null)
     {
         ForensicSession session = _currentSession
             ?? throw new InvalidOperationException("记录战斗取证检查点时没有活动会话。");
@@ -659,7 +658,7 @@ internal static class CombatBugReportExporter
             && session.Recording != null && session.LastSearchableEventCursor == session.Recording.EventCursor
             && LocalContext.GetMe(state)?.PlayerCombatState?.Phase.ToString() == "Play"
             && !RunManager.Instance.ActionExecutor.IsRunning
-            && session.CachedCombatStateText == ContinuationStamp.CaptureLive(state).StateText)
+            && session.CachedCombatStateText == (precomputedStateText ?? ContinuationStamp.CaptureLive(state).StateText))
         {
             string completedRoute = DescribeRoute(result);
             string control = SolverController.ControlModeForBugReport;
@@ -679,7 +678,7 @@ internal static class CombatBugReportExporter
         Player? localPlayer = LocalContext.GetMe(state);
         string stateText = localPlayer?.PlayerCombatState == null
             ? string.Empty
-            : ContinuationStamp.CaptureLive(state).StateText;
+            : precomputedStateText ?? ContinuationStamp.CaptureLive(state).StateText;
         ulong captureFrame = Godot.Engine.GetProcessFrames();
         int historyEntryCount = CombatManager.Instance.History.Entries.Count();
         ForensicCombatCapture combatCapture;
@@ -1228,11 +1227,6 @@ internal static class CombatBugReportExporter
             settings.BrightestFlameMaxHpLossLimit,
             settings.IgnoreLongTermRewards,
             settings.PredictPotionReward,
-            useNoveltyPortfolio = settings.UseNoveltyPortfolio
-                || UnattendedTestRunner.UseNoveltyPortfolioOverride,
-            settings.UseEarlyTurnExploration,
-            useBeamWidthPortfolio = settings.UseBeamWidthPortfolio
-                || UnattendedTestRunner.UseBeamWidthPortfolioOverride,
             searchMaxDegreeOfParallelism = UnattendedTestRunner.SearchMaxDegreeOfParallelismOverride ?? settings.SearchMaxDegreeOfParallelism,
             profile = settings.Profile with { SoftTimeBudgetMilliseconds = UnattendedTestRunner.SearchBudgetOverrideMilliseconds
                 ?? settings.Profile.SoftTimeBudgetMilliseconds },
@@ -1275,17 +1269,7 @@ internal static class CombatBugReportExporter
         captured["searchMaxDegreeOfParallelism"] = policy.MaxDegreeOfParallelism;
         captured["includeTurnSetup"] = policy.IncludeTurnSetup;
         captured["act3BossStrategy"] = policy.Act3BossStrategy;
-        captured["useBeamWidthPortfolio"] = policy.UseBeamWidthPortfolio;
-        captured["portfolioSelector"] = policy.PortfolioExperiment?.Model?.ModelId;
-        captured["useNoveltyPortfolio"] = policy.UseNoveltyPortfolio;
-        captured["earlyTurnExplorationDepth"] = policy.EarlyTurnExplorationDepth;
-        captured["earlyTurnExplorationBudgetMilliseconds"] =
-            policy.EarlyTurnExplorationBudgetMilliseconds;
         captured["predictPotionReward"] = policy.PredictPotionReward;
-        captured["noveltyBudget"] = JsonSerializer.SerializeToNode(policy.NoveltyBudget, JsonOptions);
-        captured["beamWidthPortfolioWidths"] = JsonSerializer.SerializeToNode(
-            policy.BeamWidthPortfolioWidths,
-            JsonOptions);
         captured["growthOpportunityTarget"] = JsonSerializer.SerializeToNode(
             policy.GrowthOpportunityTargets,
             JsonOptions);
@@ -1338,10 +1322,8 @@ internal static class CombatBugReportExporter
             "solverDisabled", "automaticCalculationEnabled", "stopFullAutoOnCombatEnd", "stopFullAutoOnDeathTurn", "relicStrategyEnabled", "relicCounterRules",
             "stopFullAutoOnWorseRecalculation", "enableDetailedDiagnosticLogs", "retainAllCombatLogs", "potionDirectives",
             "actTransitionBossHpStrategy", "finalBossHpStrategy", "acceptableBattleHpLoss", "stopAtAcceptableBattleHpLoss", "growthBudgets", "brightestFlameMaxHpLossLimit", "performancePreset",
-            "searchMaxDegreeOfParallelism", "useBeamWidthPortfolio", "useNoveltyPortfolio", "showNoveltyPortfolioHint", "showSpeedXWarning", "shortTimeLimitSeconds", "deepTimeLimitSeconds", "enableNoGcRegion",
-            "noGcRegionBudgetGigabytes", "shortBeamWidth", "deepBeamWidth", "shortMaxExpandedNodes", "deepMaxExpandedNodes",
-            "shortMaxCardBranchesPerNode", "deepMaxCardBranchesPerNode", "shortMaxPileChoiceBranchesPerAction",
-            "deepMaxPileChoiceBranchesPerAction", "shortMaxHandChoiceBranchesPerAction", "deepMaxHandChoiceBranchesPerAction",
+            "searchMaxDegreeOfParallelism", "showSpeedXWarning", "searchTimeLimitSeconds", "searchBeamWidth", "searchMaxExpandedNodes",
+            "searchMaxCardBranchesPerNode", "searchMaxPileChoiceBranchesPerAction", "searchMaxHandChoiceBranchesPerAction",
             "deploymentFastMode", "deploymentInterActionDelaySeconds",
         };
         foreach (string key in settings.Select(item => item.Key).Where(key => !fields.Contains(key)).ToArray())
@@ -1370,9 +1352,17 @@ internal static class CombatBugReportExporter
         string diagnostic = SolverDiagnostics.DescribeStart(
             state,
             profiles.Profile);
-        string exactState = player?.PlayerCombatState == null
-            ? string.Empty
-            : ContinuationStamp.CaptureLive(state).StateText;
+        string? exactState = null;
+        string? exactStateRejection = null;
+        if (player?.PlayerCombatState != null)
+        {
+            try { exactState = ContinuationStamp.CaptureLive(state).StateText; }
+            catch (NotSupportedException ex) when (ex is PredictionUnsupportedException or IncompatibleGameplayModException)
+            {
+                exactStateRejection = ex.Message;
+                Entry.Logger.Warn($"[CombatSolver/Test] BUG_REPORT_EXACT_STATE_REJECTED exception={ex}");
+            }
+        }
         return JsonSerializer.Serialize(new
         {
             schemaVersion = 2,
@@ -1391,6 +1381,7 @@ internal static class CombatBugReportExporter
             actFloor = state.RunState.ActFloor,
             totalFloor = state.RunState.TotalFloor,
             exactContinuationState = exactState,
+            exactContinuationStateRejection = exactStateRejection,
             readableDiagnostic = diagnostic,
             runRng = state.RunState.Rng.ToSerializable(),
             playerRng = player?.PlayerRng.ToSerializable(),
@@ -1761,12 +1752,69 @@ internal static class CombatBugReportExporter
         return completion.Task;
     }
 
+    private static readonly string[] UserProfileSanitizationPatterns = BuildUserProfileSanitizationPatterns();
+
+    private static string[] BuildUserProfileSanitizationPatterns()
+    {
+        string raw = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrWhiteSpace(raw))
+            return [];
+        string trimmed = raw.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string? root = Path.GetPathRoot(raw)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.IsNullOrEmpty(trimmed) || string.Equals(trimmed, root, StringComparison.OrdinalIgnoreCase))
+            return [];
+
+        HashSet<string> patterns = new(OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal);
+        void AddForms(string candidate)
+        {
+            if (string.IsNullOrEmpty(candidate))
+                return;
+            patterns.Add(candidate);
+            patterns.Add(JsonEncodedText.Encode(candidate).ToString());
+            patterns.Add(JsonEncodedText.Encode(
+                candidate,
+                System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString());
+        }
+
+        AddForms(trimmed);
+        AddForms(trimmed.Replace('\\', '/'));
+        AddForms(trimmed.Replace('/', '\\'));
+        return patterns
+            .OrderByDescending(static pattern => pattern.Length)
+            .ThenBy(static pattern => pattern, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    internal static string SanitizeUserProfilePaths(string text)
+    {
+        if (string.IsNullOrEmpty(text) || UserProfileSanitizationPatterns.Length == 0)
+            return text;
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        string sanitized = text;
+        foreach (string pattern in UserProfileSanitizationPatterns)
+            sanitized = sanitized.Replace(pattern, "%USERPROFILE%", comparison);
+        return sanitized;
+    }
+
+    private static byte[] SanitizeUtf8UserProfilePaths(byte[] utf8Bytes)
+    {
+        if (utf8Bytes.Length == 0 || UserProfileSanitizationPatterns.Length == 0)
+            return utf8Bytes;
+        string text = Encoding.UTF8.GetString(utf8Bytes);
+        string sanitized = SanitizeUserProfilePaths(text);
+        return ReferenceEquals(sanitized, text) ? utf8Bytes : Encoding.UTF8.GetBytes(sanitized);
+    }
+
     private static void AddText(ZipArchive archive, string name, string text)
     {
         ZipArchiveEntry entry = archive.CreateEntry(name, CompressionLevel.Fastest);
         using Stream output = entry.Open();
         using StreamWriter writer = new(output, new UTF8Encoding(false));
-        writer.Write(text);
+        writer.Write(SanitizeUserProfilePaths(text));
     }
 
     private static void AddFile(

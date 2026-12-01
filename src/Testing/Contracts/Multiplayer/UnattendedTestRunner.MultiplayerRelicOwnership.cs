@@ -1,4 +1,5 @@
-using CombatSolver.Engine.InCombat.Simulation;
+using CombatSolver.HotKernel;
+using CombatSolver.HotSearch;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
@@ -39,24 +40,21 @@ internal sealed partial class UnattendedTestRunner
         if (localEye.ShouldTakeExtraTurnEarly(local) || !Hook.ShouldTakeExtraTurn(combat, local, out var actualSource)
             || actualSource is not ExtraTurnPower)
             throw new InvalidOperationException("Extra-turn fixture did not isolate the alternate turn source.");
-        CombatRootSnapshot root = CombatRootSnapshot.Capture(combat, multiplayerAdvisor: true);
-        CombatPredictionSimulator predicted = root.ForkSimulator();
-        SimulatedCombatState shadow = (SimulatedCombatState)predicted.State.CombatState;
-        if (!Engine.InCombat.Mirrors.HookMirrors.ShouldTakeExtraTurn(predicted, shadow, local, out var predictedSource)
-            || predictedSource is not ExtraTurnPower
-            || !Engine.InCombat.Mirrors.HookMirrors.AfterTakingExtraTurn(predicted, shadow, local, predictedSource))
-            throw new InvalidOperationException("The native extra-turn source unexpectedly requested a choice.");
-        ContinuationStamp expected = ContinuationStamp.CapturePredicted(local, predicted, root.StartTurnNumber,
-            root.Forecast, root.StartTurnNumber);
+        CombatRootSnapshot root = CombatRootSnapshot.Capture(combat);
+        var team = root.Team!;
+        var branch = team.Fork();
+        int seat = team.LocalIndex;
+        int other = 1 - seat;
+        var rules = team.Members[seat].Combat.Rules;
+        if (!HotCombatEngine.TryConsumeExtraTurnSource(ref branch.State(seat), rules))
+            throw new InvalidOperationException("Expected the local extra-turn power.");
+        var expected = ContinuationStamp.CaptureTeam(team, branch);
         await Hook.AfterTakingExtraTurn(combat, local, actualSource);
-        ContinuationStamp actual = ContinuationStamp.CaptureLive(combat, multiplayerAdvisor: true);
-        bool rootFrozen = ContinuationStamp.CapturePredicted(local, root.ForkSimulator(), root.StartTurnNumber,
-            root.Forecast, root.StartTurnNumber).StateText == root.ContinuationStamp.StateText;
-        bool sourceConsumed = shadow.GetAmount<ExtraTurnPower>(local.Creature) == 0;
-        bool ownUntouched = shadow.IsPaelsEyeUnused(shadow.RelicsOf(local).OfType<PaelsEye>().Single())
-            && !localEye._usedThisCombat;
-        bool peerUntouched = shadow.IsPaelsEyeUnused(shadow.RelicsOf(peer).OfType<PaelsEye>().Single())
-            && !peer.GetRelic<PaelsEye>()!._usedThisCombat;
+        var actual = ContinuationStamp.CaptureLive(combat);
+        bool rootFrozen = ContinuationStamp.CaptureTeam(team, team.Fork()) == root.ContinuationStamp;
+        bool sourceConsumed = HotCombatEngine.GetPowerAmountById(in branch.State(seat), rules, 0, HotPowerId.ExtraTurnPower) == 0;
+        bool ownUntouched = !IsEyeUsed(branch, seat) && !localEye._usedThisCombat;
+        bool peerUntouched = !IsEyeUsed(branch, other) && !peer.GetRelic<PaelsEye>()!._usedThisCombat;
         bool equal = expected.StateText == actual.StateText;
         _writer.WriteGeneratedArtifact("multiplayer-relic-extra-turn-source.json", new
         {
@@ -144,7 +142,7 @@ internal sealed partial class UnattendedTestRunner
                     while (!played.IsCompleted) { EnsureWithinDeadline(); await NextFrameAsync(); }
                     await played;
                 }
-                CombatRootSnapshot root = CombatRootSnapshot.Capture(combat, multiplayerAdvisor: true);
+                CombatRootSnapshot root = CombatRootSnapshot.Capture(combat);
                 int originalPeerTurn = peer.PlayerCombatState!.TurnNumber;
                 SolverDisplayNames names = SolverDisplayNames.Capture(combat);
                 SearchPolicySnapshot policy = new MultiplayerSearchPolicy(Horizon: 2,
@@ -155,95 +153,47 @@ internal sealed partial class UnattendedTestRunner
                     FixedBudget = true,
                     MaxDegreeOfParallelism = 1,
                 };
-                CombatBeamSolver driver = new(root, names, BattleDamageTracker.Observe(combat), policy,
-                    searchProfile: policy.Profile);
-                CombatPredictionSimulator predicted = root.ForkSimulator();
-                SimulatedCombatState shadow = (SimulatedCombatState)predicted.State.CombatState;
-                var recorder = new ActionRelicTriggerRecorder();
-                recorder.BeginAction(0);
-                predicted.ActionRelicTriggers = recorder;
-                HashSet<uint> deaths = [];
-                TurnStartChoiceCursor choices = new(null);
-                shadow.BeginActionChoices(choices);
-                shadow.SetActionChoiceTiming(PlanChoiceTiming.PlayerTurnEnd);
-                if (InvokeForcedTerminalMethod(driver, "EndMultiplayerPlayerTurn", [predicted, shadow, deaths, false]) is not true)
-                    throw new InvalidOperationException("Relic ownership end phase requested an unexpected choice.");
+                var team = root.Team!;
+                var predicted = team.Fork();
                 ulong[] expectedOwners = combat.Players.Where(player => player == local ? localOwns : peerOwns && !peerPlays)
                     .Select(player => player.NetId).ToArray();
-                Check(name + ":extra_owners", shadow.AdvisorExtraTurnPlayers.Select(player => player.NetId).SequenceEqual(expectedOwners),
-                    new { expectedOwners, actualOwners = shadow.AdvisorExtraTurnPlayers.Select(player => player.NetId).ToArray() });
-                var started = (SearchBoundaryReason)InvokeForcedTerminalMethod(driver, "StartMultiplayerPlayerTurn",
-                    [predicted, shadow, deaths, 0, choices, true])!;
-                if (started != SearchBoundaryReason.None || !CombatBeamSolver.SettleReplayActionBoundary(predicted, shadow))
-                    throw new InvalidOperationException("Relic ownership start phase did not settle.");
-                predicted.ActionRelicTriggers = null;
-                shadow.EndActionChoices();
-                Check(name + ":record_count", recorder.ForAction(0).Count == expectedOwners.Length,
-                    new { expected = expectedOwners.Length, recorded = recorder.ForAction(0) });
-                Check(name + ":record_owners", recorder.ForAction(0).Select(trigger => trigger.OwnerNetId)
-                        .SequenceEqual(expectedOwners),
-                    new { expectedOwners, actualOwners = recorder.ForAction(0).Select(trigger => trigger.OwnerNetId).ToArray() });
-                ContinuationStamp expected = ContinuationStamp.CapturePredicted(local, predicted,
-                    shadow.GetPlayerTurnNumber(local), root.Forecast, root.StartTurnNumber);
-                CombatPredictionSimulator sibling = predicted.Fork();
-                Check(name + ":fork", ContinuationStamp.CapturePredicted(local, sibling,
-                    shadow.GetPlayerTurnNumber(local), root.Forecast, root.StartTurnNumber).StateText == expected.StateText,
-                    new { localIndex });
-                if (name == "both_local_extra")
-                {
-                    SimulatedCombatState siblingCombat = (SimulatedCombatState)sibling.State.CombatState;
-                    if (!siblingCombat.TriggerRelicsAfterSideTurnStart(sibling, CombatSide.Player,
-                        combat.Players.Select(player => player.Creature).ToArray()))
-                        throw new InvalidOperationException("Fork side-start unexpectedly paused.");
-                    Check(name + ":fork_participation_isolation", siblingCombat.ShouldTriggerPaelsEye(
-                            siblingCombat.RelicsOf(peer).OfType<PaelsEye>().Single())
-                        && !shadow.ShouldTriggerPaelsEye(shadow.RelicsOf(peer).OfType<PaelsEye>().Single())
-                        && ContinuationStamp.CapturePredicted(local, predicted, shadow.GetPlayerTurnNumber(local),
-                            root.Forecast, root.StartTurnNumber).StateText == expected.StateText, new { localIndex });
-                }
-                string rootBefore = root.ContinuationStamp.StateText;
+                var next = AdvanceOneTeamSide(predicted);
+                if (!next.Executed || next.NeedsChoice)
+                    throw new InvalidOperationException("Relic extra-turn phase did not settle.");
+                var owners = Enumerable.Range(0, team.Members.Count).Where(i => predicted.Extra(i))
+                    .Select(i => team.Members[i].NetId).ToArray();
+                Check(name + ":extra_owners", owners.SequenceEqual(expectedOwners), new { expectedOwners, owners });
+                var expected = ContinuationStamp.CaptureTeam(team, predicted);
+                Check(name + ":fork", ContinuationStamp.CaptureTeam(team, predicted.Fork()) == expected, new { localIndex });
                 if (name == "peer_only")
                 {
-                    Task<SolverResult> search = Task.Run(driver.Solve);
+                    policy = policy with { Multiplayer = policy.Multiplayer! with
+                        { Objective = new MultiplayerContributionSession().Observe(root.MultiplayerObservation!) } };
+                    var damage = BattleDamageTracker.Observe(combat);
+                    var driver = new MultiplayerHotSearch(root, policy, damage.PotionsUsedSoFar);
+                    var search = Task.Run(() => driver.Search(names, damage, CancellationToken.None));
                     while (!search.IsCompleted) { EnsureWithinDeadline(); await NextFrameAsync(); }
-                    SolverResult result = await search;
-                    string[] labels = result.BestNode.Actions.SelectMany(action =>
+                    var result = await search;
+                    var labels = result.BestNode.Actions.SelectMany(action =>
                         SolverOverlaySnapshot.CaptureAction(action, []).RelicLabels).ToArray();
                     string ownerLabel = SolverText.Format($"队友 {1}：{ModelDb.Relic<PaelsEye>().Title.GetFormattedText()}");
-                    Check(name + ":display_owner", labels.Any(label => label.Contains(ownerLabel)
-                            && label.Contains(ModelDb.Relic<PaelsEye>().Title.GetFormattedText())), new { labels, ownerLabel });
-                    SimulationSnapshot route = driver.ReplayMultiplayerForTesting([new(PlanActionKind.EndTurn, root.StartTurnNumber)]);
-                    try
-                    {
-                        SimulatedCombatState routeCombat = (SimulatedCombatState)route.Simulator.State.CombatState;
-                        Check(name + ":no_borrowed_turn", route.AdvisoryEnemyCycles == 1
-                            && routeCombat.GetPlayerTurnNumber(local) == root.StartTurnNumber + 1
-                            && routeCombat.GetPlayerTurnNumber(peer) == originalPeerTurn + 2,
-                            new { route.AdvisoryEnemyCycles, localTurn = routeCombat.GetPlayerTurnNumber(local),
-                                peerTurn = routeCombat.GetPlayerTurnNumber(peer) });
-                    }
-                    finally { route.ReleaseSimulator(); }
+                    Check(name + ":display_owner", labels.Any(l => l.Contains(ownerLabel)), new { labels, ownerLabel });
+                    var route = team.Fork();
+                    route.StepLocalAction(new HotExecScratch(), HotAction.EndTurn());
+                    Check(name + ":no_borrowed_turn", route.EnemyCycles == 1 &&
+                        route.State(localIndex).PlayerTurnNumber == root.StartTurnNumber + 1 &&
+                        route.State(1 - localIndex).PlayerTurnNumber == originalPeerTurn + 2, new { route.EnemyCycles });
                 }
                 foreach (Player player in combat.Players) CombatManager.Instance.SetReadyToEndTurn(player, false);
                 SaveEvidence(name + ":wait_native_extra");
                 await WaitForRelicExtraTurnAsync(combat, expectedOwners, root, local, peer, originalPeerTurn);
-                ContinuationStamp actual = ContinuationStamp.CaptureLive(combat, multiplayerAdvisor: true);
-                Check(name + ":native_state", expected.StateText == actual.StateText,
-                    new { differences = expected.DescribeDifferences(actual, maximumDifferences: 12),
-                        expected = expected.StateText, actual = actual.StateText });
-                foreach (Player player in combat.Players)
-                {
-                    if (player.GetRelic<PaelsEye>() is not { } liveEye) continue;
-                    PaelsEye eye = shadow.RelicsOf(player).OfType<PaelsEye>().Single();
-                    Check(name + ":eligibility:" + player.NetId,
-                        shadow.ShouldTriggerPaelsEye(eye) == liveEye.ShouldTakeExtraTurnEarly(player),
-                        new { owner = player.NetId, predicted = shadow.ShouldTriggerPaelsEye(eye),
-                            actual = liveEye.ShouldTakeExtraTurnEarly(player), liveEye._usedThisCombat,
-                            liveEye._wasOwnerPartOfLastPlayerTurn });
-                }
-                Check(name + ":frozen_root", ContinuationStamp.CapturePredicted(local, root.ForkSimulator(),
-                        root.StartTurnNumber, root.Forecast, root.StartTurnNumber).StateText == rootBefore,
-                    new { localIndex });
+                var actual = ContinuationStamp.CaptureLive(combat);
+                Check(name + ":native_state", expected == actual, new { differences = expected.DescribeDifferences(actual, 12) });
+                for (int seat = 0; seat < team.Members.Count; seat++)
+                    if (combat.Players[seat].GetRelic<PaelsEye>() is { } eye)
+                        Check(name + ":relic_owner:" + seat, IsEyeUsed(predicted, seat) == eye._usedThisCombat,
+                            new { seat, eye._usedThisCombat });
+                Check(name + ":frozen_root", ContinuationStamp.CaptureTeam(team, team.Fork()) == root.ContinuationStamp, new { localIndex });
                 if (name == "both_extra") break;
                 int round = combat.RoundNumber;
                 foreach (Player player in CombatManager.Instance.PlayersTakingExtraTurn)
@@ -292,4 +242,15 @@ internal sealed partial class UnattendedTestRunner
             && __0.State.CurrentSide == CombatSide.Player;
         return false;
     }
+    private static bool IsEyeUsed(HotTeamBranch branch, int seat) =>
+        branch.State(seat).RelicStates[branch.Root.Members[seat].Combat.Rules.GetRelicStateSlot(HotRelicId.PaelsEye)].Current != 0;
+
+    private static HotStepResult AdvanceOneTeamSide(HotTeamBranch branch)
+    {
+        var scratch = new HotExecScratch();
+        using var focus = branch.EnterSeat(scratch, branch.Root.LocalIndex);
+        scratch.BeginAction([]);
+        return branch.AdvanceUntilLocalTurn(scratch, stopAtPeerTurn: true);
+    }
+
 }

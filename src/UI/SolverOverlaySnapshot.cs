@@ -86,6 +86,8 @@ internal sealed record SolverOverlaySnapshot(
     public string? UsedPotionOutcomeText { get; init; }
     public string? PlannedPotionOutcomeText { get; init; }
     public bool PendingTurnSetup { get; init; }
+    public bool IsPreliminary { get; init; }
+    public InCombatBackendDisplaySnapshot? BackendDisplay { get; init; }
     public IReadOnlyList<SolverStrategyOutcome> StrategyOutcomes { get; init; } = [];
     public static SolverOverlaySnapshot Capture(SolverResult result, bool unexpectedReplan)
         => CaptureWithReviewedWorldlines(result, unexpectedReplan, reviewedWorldlinesTotal: 0);
@@ -222,6 +224,8 @@ internal sealed record SolverOverlaySnapshot(
         BattleDamageSnapshot? observedBattleDamage)
     {
         int searchedTurns = result.StartTurnNumber + result.SearchedTurns - startTurnNumber;
+        if (result.CombatEndedTurn is { } endedTurn && endedTurn >= startTurnNumber)
+            searchedTurns = Math.Min(searchedTurns, endedTurn - startTurnNumber + 1);
         if (searchedTurns <= 0)
         {
             throw new InvalidOperationException(
@@ -235,25 +239,36 @@ internal sealed record SolverOverlaySnapshot(
         string confidence = ConfidenceText(result);
         if (result.IsMultiplayerAdvice)
             confidence = SolverText.Get("队友不主动行动的条件预测");
+        bool isEventDefeat = result.BoundaryReason == SearchBoundaryReason.EventDefeat;
         SolverOverlayTone statusTone = pendingTurnSetup
             ? SolverOverlayTone.Accent
-            : result.ProjectedBattleHpLossIncrease > 0
-            ? SolverOverlayTone.Danger
-            : result.WasReused || result.WasRestoredFromCache
-                ? SolverOverlayTone.Success
-                : SolverOverlayTone.Accent;
+            : result.IsPreliminary
+                ? (isEventDefeat ? SolverOverlayTone.Danger : SolverOverlayTone.Accent)
+                : isEventDefeat
+                    ? SolverOverlayTone.Danger
+                    : result.ProjectedBattleHpLossIncrease > 0
+                        ? SolverOverlayTone.Danger
+                        : result.WasReused || result.WasRestoredFromCache
+                            ? SolverOverlayTone.Success
+                            : SolverOverlayTone.Accent;
         string statusText = pendingTurnSetup
             ? SolverText.Get("等待回合开始选择")
-            : result.ProjectedBattleHpLossIncrease > 0
-            ? SolverText.Get("重算后战损上升")
-            : result.WasRestoredFromCache
-                ? SolverText.Get("路线已恢复")
-            : result.WasReused
-                ? SolverText.Get("方案已复用")
-                : SolverText.Get("方案就绪");
-        string summaryText = result.CombatEndedTurn == startTurnNumber
-            ? SolverText.Format($"[color={SolverUiTokens.Palette.SuccessHex}]本回合结束战斗  │  {confidence}[/color]")
-            : SolverText.Format($"[color={SolverUiTokens.Palette.TextSecondaryHex}]预计路线 [b]{searchedTurns}[/b] 回合  │  {confidence}[/color]");
+            : result.IsPreliminary
+                ? SolverText.Get("深化中…")
+                : isEventDefeat
+                    ? SolverText.Get("事件挑战失败")
+                    : result.ProjectedBattleHpLossIncrease > 0
+                        ? SolverText.Get("重算后战损上升")
+                        : result.WasRestoredFromCache
+                            ? SolverText.Get("路线已恢复")
+                            : result.WasReused
+                                ? SolverText.Get("方案已复用")
+                                : SolverText.Get("方案就绪");
+        string summaryText = isEventDefeat
+            ? $"[color={SolverUiTokens.Palette.DangerHex}]{SolverText.Get("事件挑战失败")}  │  {confidence}[/color]"
+            : result.CombatEndedTurn == startTurnNumber
+                ? SolverText.Format($"[color={SolverUiTokens.Palette.SuccessHex}]本回合结束战斗  │  {confidence}[/color]")
+                : SolverText.Format($"[color={SolverUiTokens.Palette.TextSecondaryHex}]预计路线 [b]{searchedTurns}[/b] 回合  │  {confidence}[/color]");
         if (result.IsMultiplayerAdvice)
         {
             summaryText += "\n" + SolverText.Format($"敌方回合：已推演 {result.Snapshot.AdvisoryEnemyCycles} / 上限 {result.AdvisoryHorizon}");
@@ -335,16 +350,29 @@ internal sealed record SolverOverlaySnapshot(
                 : BuildSearchLimitWarning(SearchBoundaryForDisplay(result)))
         {
             PendingTurnSetup = pendingTurnSetup,
+            IsPreliminary = result.IsPreliminary,
+            BackendDisplay = InCombatSolverBackendState.CaptureCachedDisplaySnapshot(SolverSettings.Current.UseRustCombatKernel),
             RewardOutcomeText = RewardOutcome(result),
             UsedPotionOutcomeText = UsedPotionOutcome(result),
             PlannedPotionOutcomeText = PlannedPotionOutcome(result),
             StrategyOutcomes = SolverStrategyOutcomeText.Capture(result.Snapshot.RelicCounters,
                 result.Snapshot.GrowthRewards, result.Snapshot.AllEnemiesDead),
-            UnrecoveredLootText = result.OutstandingStolenResource <= 0 ? null
-                : result.Snapshot.UnrecoveredGold is { } gold && result.Snapshot.UnrecoveredCards is { } cards
-                    ? SolverText.Format($"预计未追回：{cards} 张牌 / {gold} 金币")
-                    : SolverText.Format($"路线结束时未追回 {result.OutstandingStolenResource}"),
+            UnrecoveredLootText = DescribeUnrecoveredLoot(result.OutstandingStolenResource,
+                result.Snapshot.UnrecoveredGold, result.Snapshot.UnrecoveredCards,
+                result.ForfeitsEncounterGold),
         };
+    }
+
+    internal static string? DescribeUnrecoveredLoot(int outstanding, int? gold, int? cards, bool forfeitsGold)
+    {
+        string? stolen = outstanding <= 0 ? null
+            : gold is { } g && cards is { } c
+                ? SolverText.Format($"预计未追回：{c} 张牌 / {g} 金币")
+                : SolverText.Format($"路线结束时未追回 {outstanding}");
+        if (!forfeitsGold)
+            return stolen;
+        string reward = SolverText.Get("预计战后金币奖励减少");
+        return stolen == null ? reward : stolen + "\n" + reward;
     }
 
     private static string? RewardOutcome(SolverResult result)
@@ -471,7 +499,7 @@ internal sealed record SolverOverlaySnapshot(
         {
             // Physical hand occurrence is deployment metadata, not visible action
             // identity. Stable combat IDs remain mandatory grouping boundaries.
-            CycleIdentity = CombatBeamSolver.BuildCycleActionKey(action with
+            CycleIdentity = PlanActionKeyHelper.BuildCycleActionKey(action with
             {
                 CardOccurrence = 0,
                 TargetIndex = action.TargetCombatId.HasValue ? -1 : action.TargetIndex,
@@ -676,14 +704,7 @@ internal sealed record SolverOverlaySnapshot(
         return result.BoundaryReason;
     }
 
-    internal static string? BuildSearchLimitWarning(SearchBoundaryReason reason) => reason switch
-    {
-        SearchBoundaryReason.TimeLimit
-            => SolverText.Get("计算尚未彻底穷尽，已达到当前设置的【时间上限】；现展示目前找到的最佳路线。若想探索更优世界线，可在 设置 > 性能 中提高上限后重新计算。"),
-        SearchBoundaryReason.NodeLimit
-            => SolverText.Get("计算尚未彻底穷尽，已达到当前设置的【节点上限】；现展示目前找到的最佳路线。若想探索更优世界线，可在 设置 > 性能 中提高上限后重新计算。"),
-        _ => null,
-    };
+    internal static string? BuildSearchLimitWarning(SearchBoundaryReason reason) => null;
 
     private static string BoundaryText(SearchBoundaryReason reason, int advisoryHorizon) => reason switch
     {

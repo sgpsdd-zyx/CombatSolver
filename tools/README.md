@@ -1,18 +1,20 @@
 # CombatSolver 工具
 
+多人军师使用[离线宿主](search/OfflineSearchHarness/README.md)的 `--verify-hot-team` 检查全队根和手动建议。
+
 这里只保存仍有明确用途、可以重复运行的工具。一次性排查脚本放在 `.local/tool-tasks/<任务>/`，用完删除；旧实验源码可从 Git 历史取得，不保留在工具目录。
 
 | 目录 | 用途与入口 |
 | --- | --- |
-| [build](build) | `build-local-stack.ps1` / `.sh`：构建本地依赖与 Mod |
-| [release](release) | `publish-release.ps1`：渠道发布；[WorkshopMetadata](release/WorkshopMetadata/README.md)：工坊标题与介绍成对维护；连接元数据与夸克包检查 |
-| [testing](testing) | 无人启动、实例所有权、矩阵及 `checks/` 中的生产回归检查 |
-| [replay](replay) | 检查点批量恢复、CheckpointTool、常驻会话及开发监控 |
-| [search](search) | 离线宿主、固定根语料、生成场景、排序与组合模型分析 |
-| [performance](performance) | trace 分析、录制、固定条件 A/B、GC 启动配置 |
-| [inspection](inspection) | 覆盖目录、原版调用扫描、本地化、代码审计及结构检查 |
-| [community](community) | 问题归类、代表包导出与清理、认领同步 |
-| [runtime](runtime) | 随 Mod 部署的 Windows MemoryCleaner |
+| [build](build/) | `build-local-stack.ps1` / `.sh`：构建本地依赖与 Mod；`RustCombatKernel.targets`：构建并发布 `rust-kernel/` 原生库 |
+| [release](release/) | `publish-release.ps1`：渠道发布；[WorkshopMetadata](release/WorkshopMetadata/README.md)：工坊标题与介绍成对维护；连接元数据与夸克包检查 |
+| [testing](testing/) | 无人启动、实例所有权、矩阵及 `checks/` 中的生产回归检查 |
+| [replay](replay/) | 检查点批量恢复、CheckpointTool、常驻会话及开发监控 |
+| [search](search/) | 离线宿主、固定根语料、生成场景、排序与组合模型分析 |
+| [performance](performance/) | trace 分析、录制、固定条件 A/B、GC 启动配置 |
+| [inspection](inspection/) | 覆盖目录、原版调用扫描、本地化、代码审计及结构检查 |
+| [community](community/) | 问题归类、代表包导出与清理、认领同步 |
+| [runtime](runtime/) | 随 Mod 部署的 Windows MemoryCleaner |
 
 在线监控由独立私有仓库 [combatsolver-presence-service](https://github.com/Torch1230/combatsolver-presence-service) 维护。历史结果见 [文档归档](../docs/archive/README.md)，不从旧实验代码判断当前行为。
 
@@ -20,6 +22,7 @@
 
 ```powershell
 pwsh -NoProfile -File tools/build/build-local-stack.ps1 -Configuration Release
+python -B tools/testing/run-independent-checks.py
 python tools/inspection/verify-tools.py
 python tools/inspection/verify-tools.py --build
 python tools/inspection/verify-documentation.py
@@ -30,6 +33,10 @@ pwsh -NoProfile -File tools/replay/run-checkpoint-batch.ps1 -InputPath <问题�
 ```
 
 Linux 的 `.sh` 是原生入口；无人测试必须带 `--cleanup-instance-on-exit`。测试、回放和性能方法由 [无人测试](../docs/HEADLESS_TESTING.md)、[检查点回放](../docs/CHECKPOINT_REPLAY.md)、[离线宿主](../docs/OFFLINE_SEARCH_HARNESS.md) 和 [性能指南](../docs/performance/README.md) 维护。
+
+`run-independent-checks.py` 在 Windows 和 Linux 使用同一入口。依赖 Python 3 和 .NET 9 SDK，执行 6 个独立检查，无需游戏或 RitsuLib。入口扫描 `checks/*/*.csproj`，要求项目进入执行清单或注明原因的排除清单。`--check-catalog` 只验证登记。新增项目未分类时，CI 先报错。
+
+可在命令后追加检查名，例如 `ClientUpdateChecks DiagnosticLogTests`。每项打印结果，任一失败时返回非零退出码。GitHub Actions 在两个平台执行全组检查。排除的 1 个项目（`PerformanceRecordingTests`）需指定输出目录或既有 EventPipe trace。原生战斗与 HotKernel 验收使用各自入口。
 
 ## 构建与产物
 

@@ -1624,7 +1624,7 @@ pwsh -NoProfile -File tools\testing\run-unattended-test.ps1 -ScenarioId NOVELTY-
 - `NOVELTY-HP-TARGET-STOP` / `07da6f2abdd0486f947f02fe1e4c922a` Passed：真实前置探索、目标战损、固定重放成长、致命成长、强制一药/保留备用药及至少一药；`ROUTE-CACHE-RECORD-V0111` / `0f890408d5784ecca93e939f84f079ae` Passed，新增策略隔离缓存身份并保留恢复/手动重算语义。
 - 综合 `CONTROLLER-SESSIONS-527` / `51d1ea6438c646bca26081bc9f5c9a89` 在窗口缩放/尺寸持久化断言失败（`configured=True, persistence=False`），尚未到新增设置断言。完整综合场景未通过，新增设置改用上述独立同源合同验证；不把失败归因为新搜索或记成通过。
 - 双组合开关 / `1bb9e9c368824ce892b3efef1bef228b` Passed：30秒请求中实际运行3个Beam宽度，探索加全部Beam成员11,443节点≤24,000主搜索上限；上游药水审计仍按每层节点预算及请求截止时间执行。
-- 原生两端 ScenarioId 参数通用；[复跑方式](../../../tools/testing/checks/BfwsResearchChecks/README.md) 同时说明 PowerShell/Bash 协议与 Linux 独立进程包装器。5 个新根的 10 份对照完整获胜且终局策略摘要相同，但多数成本更高；另有两个场景8份独立ABBA。三场原生部署与首次预测的战损/药水一致且计划外重算0，包含DOP2与真实1GB NoGC预算4次回收续搜；runId和全部代价见报告。没有可见 Steam、FPS 或 Windows 实机性能结论。
+- 原生两端 ScenarioId 参数通用；[复跑方式](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/tools/testing/checks/BfwsResearchChecks/README.md) 同时说明 PowerShell/Bash 协议与 Linux 独立进程包装器。5 个新根的 10 份对照完整获胜且终局策略摘要相同，但多数成本更高；另有两个场景8份独立ABBA。三场原生部署与首次预测的战损/药水一致且计划外重算0，包含DOP2与真实1GB NoGC预算4次回收续搜；runId和全部代价见报告。没有可见 Steam、FPS 或 Windows 实机性能结论。
 
 ## 录像回放临时费用与充能球恢复（2026-09-15，未发布）
 
@@ -1870,7 +1870,7 @@ Windows等价入口：
 ## 0.38.2：精确 OnPlay 补丁适配
 
 - 游戏 0.111.0 的 Release 构建通过，零警告、零错误；Bash 结构门禁通过。
-- `AdaptedOnPlayChecks`：35 项合同、2 项空登记检查通过。使用 Harmony 2.4.2，覆盖完整组合、来源、重载、类别、顺序、冻结及拒绝规则；游戏实体和模拟器外壳使用替身。命令见[工具说明](../../../tools/testing/checks/AdaptedOnPlayChecks/README.md)。
+- `AdaptedOnPlayChecks`：35 项合同、2 项空登记检查通过。使用 Harmony 2.4.2，覆盖完整组合、来源、重载、类别、顺序、冻结及拒绝规则；游戏实体和模拟器外壳使用替身。命令见[工具说明](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/tools/testing/checks/AdaptedOnPlayChecks/README.md)。
 - [原生替换](../../../coverage/fixtures/third-party/adapted-card-integration.json)：真实防御 OnPlay 替换执行恰好一次，完整快照、增量回放、Fork 与 T1→T2 对账通过；额外补丁改变 continuation，旧根保持冻结，新根拒绝未登记组合。
 - [缓存路线](../../../coverage/fixtures/third-party/adapted-stale-integration.json)：补丁变化使控制器执行资格失效，移除补丁后恢复。
 - [跨回合续用](../../../coverage/fixtures/third-party/adapted-reuse-integration.json)：第 2 回合精确续用通过，计划外重算为 0。
@@ -1936,7 +1936,7 @@ Windows等价入口：
 - 原Smart策略、固定每层20000节点、16GB NoGC的完整三层前后哨兵均Passed，实际60000展开/1162247转移/717525选择，84字段和40动作相等。没有触发恢复，不作该机制的提速证据。
 - `STAND-PAT-MEMORY-BOUNDARY` / `fee97c057e1744dea055fe53ad7da20a` Passed：DOP1/DOP2完整结果与动作一致，取消/异常注入后的worker排空及根复用通过，小区域剪枝内存边界与串行相等。用现有Bowlbugs早期native包、RestoreOnly、该ScenarioId、120秒运行；不加组合VerifySearchPolicySnapshot。
 - 组合VerifySearchPolicySnapshot在女王基线/候选均exit139，Bowlbugs加同开关也exit139；没有结果文件，根因未定位，不计通过。聚焦合同未包含这套额外测试。
-- 独立GC工具基础20项、scope8项、检查点1项、恢复状态机6项、真实CLR恢复2项通过；恢复自身一次预留、零强制收集，包含取消/退出/Dispose拒绝复活。命令见[工具README](../../../tools/testing/checks/CombatSolver.GcPolicyChecks/README.md)。Bash/PowerShell结构门禁通过，89个Search文件；最终正常Release0警告/错误。
+- 独立GC工具基础20项、scope8项、检查点1项、恢复状态机6项、真实CLR恢复2项通过；恢复自身一次预留、零强制收集，包含取消/退出/Dispose拒绝复活。命令见[工具README](https://github.com/sgpsdd-zyx/CombatSolver/blob/v0.51.7/tools/testing/checks/CombatSolver.GcPolicyChecks/README.md)。Bash/PowerShell结构门禁通过，89个Search文件；最终正常Release0警告/错误。
 - 全部新数据限Linux headless；未部署Windows、未启动可见Steam，未宣称原100000节点完整请求或最坏暂停改善。
 
 ## 女王原包恢复与性能（2026-09-13）
