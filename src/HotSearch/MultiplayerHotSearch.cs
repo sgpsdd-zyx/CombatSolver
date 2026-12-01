@@ -11,7 +11,7 @@ internal sealed record MultiplayerHotObservation(MultiplayerPlanValue Value, Mul
     public MultiplayerHotHistory History { get; } = new(Value, Previous?.History);
 }
 internal sealed record MultiplayerHotCandidate(HotTeamBranch Branch, MultiplayerHotStep? Path, MultiplayerHotObservation? Cycles,
-    MultiplayerPlanValue Current, uint ForcedSlots, int Actions, CardType LastCardType, bool WaitingForPeer = false);
+    MultiplayerPlanValue Current, uint ForcedSlots, int Actions, string? FirstSetupPower, bool WaitingForPeer = false);
 internal sealed record MultiplayerHotResult(MultiplayerHotCandidate Best, MultiplayerHotStep? Advice,
     int ComparisonCycle, int DeepestCycle, int Expanded, int Transitions, int FrontierSize, TimeSpan Elapsed);
 
@@ -213,7 +213,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
         }
         int cost = parent.Current.PotionCost, potions = parent.Current.Potions;
         uint forced = parent.ForcedSlots;
-        CardType type = parent.LastCardType;
+        string? setupPower = parent.FirstSetupPower;
         int actor = _team.LocalIndex;
         var rules = _team.Members[actor].Combat.Rules;
         ref var before = ref parent.Branch.State(actor);
@@ -226,14 +226,17 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
                 cost += HotPotionPolicy.ComputePotionDefCost(def, rules.HasRenewablePotionShapedRock, root.InitialPlayerMaxHp, policy.PotionStrategy.Thresholds);
             potions++;
         }
-        if (move.Action.Kind == HotActionKind.PlayCard)
-            type = rules.Cards[before.Cards[move.Action.SlotOrHandIdx].CardDefId].Type;
+        if (setupPower == null && move.Action.Kind == HotActionKind.PlayCard)
+        {
+            var card = rules.Cards[before.Cards[move.Action.SlotOrHandIdx].CardDefId];
+            if (card.Type == CardType.Power) setupPower = card.Entry;
+        }
         var path = new MultiplayerHotStep(move, prefix, parent.Path);
         var facts = Facts(branch, potions, cost);
         _deepest = Math.Max(_deepest, facts.Cycle);
         var observations = branch.EnemyCycles == parent.Branch.EnemyCycles ? parent.Cycles
             : new MultiplayerHotObservation(facts with { Comparable = true }, path, parent.Cycles);
-        return [new(branch, path, observations, facts, forced, parent.Actions + 1, type, waitingForPeer)];
+        return [new(branch, path, observations, facts, forced, parent.Actions + 1, setupPower, waitingForPeer)];
     }
 
     private MultiplayerPlanValue Facts(HotTeamBranch branch, int potions, int cost)
@@ -264,46 +267,75 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
     private double Scored(MultiplayerPlanValue value) => _advisor.CreditSharedDamage
         ? _objective.SharedProgress(value.EnemyHp, value.LocalDamage, value.TotalDamage, value.UnattributedDamage) : value.Progress;
 
-    private double Cost(MultiplayerHotCandidate node, MultiplayerPlanValue stage)
+    private double StageCost(MultiplayerPlanValue stage) =>
+        MultiplayerQuotaSelection.Cost(stage, _objective, root.InitialPlayerHp, root.InitialPlayerMaxHp, Scored(stage))
+        + 0.25 * root.InitialPlayerHp * stage.EnemyHp / Math.Max(1, root.MultiplayerObservation!.EnemyHp);
+
+    private (double Cost, double Uncapped) FinalCost(MultiplayerHotCandidate node, MultiplayerPlanValue stage)
     {
         int hp = root.InitialPlayerHp;
-        double v = MultiplayerQuotaSelection.Cost(stage, _objective, hp, root.InitialPlayerMaxHp);
-        if (!stage.Won) v += _objective.DeficitCost(Scored(stage), hp) - _objective.DeficitCost(stage.Progress, hp);
-        if (node.Cycles is { Value: var tail } && tail.Cycle > stage.Cycle)
+        if (node.Current.SurvivingVictory)
         {
-            double gain = hp * Math.Clamp((Scored(tail) - Scored(stage)) / Math.Max(1, _objective.TargetDamage), 0, 1);
-            int loss = Math.Max(0, stage.Hp - tail.Hp) + Math.Max(0, stage.MaxHp - tail.MaxHp)
-                + Math.Max(0, tail.PotionCost - stage.PotionCost)
-                + (Math.Max(0, tail.DeathSaves - stage.DeathSaves) + Math.Max(0, stage.TeamSurvivors - tail.TeamSurvivors)
-                + (node.Current.Dead ? 1 : 0)) * hp;
-            v -= 0.5 * (gain - loss) * Math.Pow(0.95, tail.Cycle - stage.Cycle - 1);
+            // A final player action can end combat between enemy checkpoints. Price the actual finish.
+            double paid = MultiplayerQuotaSelection.ResourceCost(node.Current, _objective, hp, root.InitialPlayerMaxHp);
+            return (paid, paid);
         }
-        return v + 0.25 * hp * stage.EnemyHp / Math.Max(1d, root.MultiplayerObservation!.EnemyHp);
+
+        double cost = StageCost(stage);
+        var end = node.Current.Dead ? node.Current : node.Cycles?.Value;
+        if (end is not { } tail || tail.Cycle < stage.Cycle || tail.Cycle == stage.Cycle && !tail.Dead)
+            return (cost, cost);
+
+        double weight = 0.5 * Math.Pow(0.95, Math.Max(0, tail.Cycle - stage.Cycle - 1));
+        double gain = hp * Math.Clamp((Scored(tail) - Scored(stage)) / Math.Max(1, _objective.TargetDamage), 0, 1);
+        int loss = Math.Max(0, stage.Hp - tail.Hp) + Math.Max(0, stage.MaxHp - tail.MaxHp)
+            + Math.Max(0, tail.PotionCost - stage.PotionCost)
+            + (Math.Max(0, tail.DeathSaves - stage.DeathSaves) + Math.Max(0, stage.TeamSurvivors - tail.TeamSurvivors)
+            + (tail.Dead && !stage.Dead ? 1 : 0)) * hp;
+        double estimate = cost + weight * (loss - gain);
+        // Future damage can pay down remaining pressure, but cannot refund a potion, a casualty or HP already spent.
+        double floor = MultiplayerQuotaSelection.ResourceCost(stage, _objective, hp, root.InitialPlayerMaxHp) + weight * loss;
+        return (Math.Max(floor, estimate), estimate);
     }
 
-    private List<MultiplayerHotCandidate> RetainFinal(List<MultiplayerHotCandidate> input, out int cycle)
+    internal List<MultiplayerHotCandidate> RetainFinal(List<MultiplayerHotCandidate> input, out int cycle)
     {
         int depth = cycle = input.Select(n => n.Current.Won ? _objective.RemainingCycles
             : Math.Min(_objective.RemainingCycles, n.Current.Cycle)).DefaultIfEmpty().Max();
-        var ranked = input.Select(n => (Node: n, Value: AtDepth(n, depth)?.Value ?? n.Current))
-            .OrderBy(n => n.Value.Dead).ThenByDescending(n => n.Value.Comparable).ThenByDescending(n => n.Value.Won)
-            .ThenBy(n => Cost(n.Node, n.Value)).ThenBy(n => n.Value.AliveEnemies).ThenBy(n => n.Value.EnemyHp)
-            .ThenByDescending(n => n.Value.Hp).ThenBy(n => n.Node.Actions);
-        var kept = new List<(MultiplayerHotCandidate Node, MultiplayerPlanValue Value)>();
+        var ranked = input.Select(node =>
+        {
+            var stage = AtDepth(node, depth)?.Value ?? node.Current;
+            return (Node: node, Stage: stage, Price: FinalCost(node, stage));
+        }).OrderBy(n => n.Stage.Dead).ThenByDescending(n => n.Stage.Comparable)
+            .ThenBy(n => n.Price.Cost).ThenByDescending(n => n.Node.Current.SurvivingVictory)
+            .ThenBy(n => n.Node.Current.SurvivingVictory ? n.Node.Current.Cycle : 0)
+            .ThenBy(n => n.Price.Uncapped).ThenBy(n => n.Stage.AliveEnemies).ThenBy(n => n.Stage.EnemyHp)
+            .ThenByDescending(n => n.Stage.Hp).ThenBy(n => n.Node.Actions);
+
+        var kept = new List<(MultiplayerHotCandidate Node, MultiplayerPlanValue Stage, double Cost)>();
+        bool needsVictory = input.Exists(n => n.Current.SurvivingVictory);
+        int limit = _profile.BeamWidth * 4;
         foreach (var item in ranked)
         {
-            if (kept.Any(k => Cost(k.Node, k.Value) <= Cost(item.Node, item.Value) &&
-                MultiplayerQuotaSelection.Dominates(k.Value, item.Value, root.InitialPlayerHp, root.InitialPlayerMaxHp))) continue;
-            kept.Add(item);
-            if (kept.Count == _profile.BeamWidth * 4) break;
+            bool firstVictory = needsVictory && item.Node.Current.SurvivingVictory;
+            if (kept.Count == limit)
+            {
+                if (needsVictory && !firstVictory) continue;
+                if (firstVictory) kept[^1] = (item.Node, item.Stage, item.Price.Cost);
+                break;
+            }
+            if (!firstVictory && kept.Any(k => k.Cost <= item.Price.Cost &&
+                MultiplayerQuotaSelection.Dominates(k.Stage, item.Stage, root.InitialPlayerHp, root.InitialPlayerMaxHp))) continue;
+            kept.Add((item.Node, item.Stage, item.Price.Cost));
+            if (firstVictory) needsVictory = false;
         }
         return kept.Select(k => k.Node).ToList();
     }
 
-    private List<MultiplayerHotCandidate> RetainForExpansion(List<MultiplayerHotCandidate> input)
+    internal List<MultiplayerHotCandidate> RetainForExpansion(List<MultiplayerHotCandidate> input)
     {
         if (input.Count <= _profile.BeamWidth) return input;
-        var ranked = input.OrderBy(n => n.Current.Dead).ThenBy(n => Cost(n, n.Current)).ThenBy(n => n.Actions).ToArray();
+        var ranked = input.OrderBy(n => n.Current.Dead).ThenBy(n => StageCost(n.Current)).ThenBy(n => n.Actions).ToArray();
         var representatives = new List<MultiplayerHotCandidate>();
         var selected = new HashSet<MultiplayerHotCandidate>(ReferenceEqualityComparer.Instance);
         void Take(MultiplayerHotCandidate? n)
@@ -312,7 +344,11 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
         }
         Take(ranked.MinBy(n => (n.Current.HpLost, -n.Current.Hp, -n.Branch.State(_team.LocalIndex).Player.Block)));
         Take(ranked.MinBy(n => n.Current.EnemyHp));
-        Take(ranked.FirstOrDefault(n => n.LastCardType == CardType.Power));
+        var setup = ranked.FirstOrDefault(n => n.FirstSetupPower != null);
+        Take(setup);
+        Take(ranked[0]);
+        if (setup != null && representatives.Count < _profile.BeamWidth)
+            Take(ranked.FirstOrDefault(n => n.FirstSetupPower != null && n.FirstSetupPower != setup.FirstSetupPower));
         foreach (var n in ranked) Take(n);
         return representatives;
     }

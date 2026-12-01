@@ -1,6 +1,6 @@
 # OfflineSearchHarness 离线搜索与校验宿主
 
-多人分支增加 `--verify-hot-team`。该入口在游戏程序集上建立双玩家战斗，比较冻结根、成员状态和托管搜索结果；不连接联机服务。`--verify-hot-team-block` 对照跨玩家格挡，`--verify-hot-team-powers` 验证跨玩家能力后续效果，`--verify-hot-team-resources` 验证死亡与复活后的金币监听，`--multiplayer-strategy-contracts` 验证三周期账本与战损成本。依赖旧影子模拟器的窗口评审与实验命令在 [v0.51.7 的宿主](https://github.com/sgpsdd-zyx/CombatSolver/tree/v0.51.7/tools/search/OfflineSearchHarness) 中复跑，需使用对应版游戏。
+多人分支增加 `--verify-hot-team`。该入口在游戏程序集上建立双玩家战斗，比较冻结根、成员状态和托管搜索结果；不连接联机服务。`--verify-hot-team-block` 对照跨玩家格挡，`--verify-hot-team-powers` 验证跨玩家能力后续效果，`--verify-hot-team-resources` 验证死亡与复活后的金币监听，`--multiplayer-strategy-contracts` 验证三周期账本与战损成本。`--verify-hot-team-long-term` 固定搜索预算比较立即斩杀与延迟收益，并通过游戏原生出牌回放一条穿过阶段截止的胜利路线。依赖旧影子模拟器的窗口评审与实验命令在 [v0.51.7 的宿主](https://github.com/sgpsdd-zyx/CombatSolver/tree/v0.51.7/tools/search/OfflineSearchHarness) 中复跑，需使用对应版游戏。
 
 `tools/search/OfflineSearchHarness` 直接在纯 .NET 进程内引导游戏静态表与 Mod 运行时，脱离 Godot 界面驱动 `HotRootBuilder`、`HotCombatEngine` 与 `HotSearchCoordinator`。日常开发、内核校验、差分测试与 A/B 调优均优先使用本工具。
 

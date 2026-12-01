@@ -8,6 +8,8 @@ internal readonly record struct MultiplayerPlanValue(bool Comparable, bool Won, 
     public long TotalDamage { get; init; }
     public long UnattributedDamage { get; init; }
 
+    public bool SurvivingVictory => Won && !Dead;
+
     public bool MeetsStageObjective(MultiplayerContributionObjective objective, int comparisonCycle)
         => Comparable && !Dead && (Won || comparisonCycle == objective.RemainingCycles && Progress >= objective.TargetDamage);
 
@@ -17,12 +19,16 @@ internal readonly record struct MultiplayerPlanValue(bool Comparable, bool Won, 
 
 internal static class MultiplayerQuotaSelection
 {
-    public static double Cost(MultiplayerPlanValue value, MultiplayerContributionObjective objective,
+    public static double ResourceCost(MultiplayerPlanValue value, MultiplayerContributionObjective objective,
         int rootHp, int rootMaxHp)
         => value.HealthCost(rootHp, rootMaxHp) + value.PotionCost
             + value.DeathSaves * Math.Max(1, rootHp)
-            + Math.Max(0, objective.ParticipantCount - value.TeamSurvivors) * Math.Max(1, rootHp)
-            + (value.Won ? 0 : objective.DeficitCost(value.Progress, rootHp));
+            + Math.Max(0, objective.ParticipantCount - value.TeamSurvivors) * Math.Max(1, rootHp);
+
+    public static double Cost(MultiplayerPlanValue value, MultiplayerContributionObjective objective,
+        int rootHp, int rootMaxHp, double? scoredProgress = null)
+        => ResourceCost(value, objective, rootHp, rootMaxHp)
+            + (value.Won ? 0 : objective.DeficitCost(scoredProgress ?? value.Progress, rootHp));
 
     public static bool Dominates(MultiplayerPlanValue left, MultiplayerPlanValue right,
         int rootHp, int rootMaxHp)

@@ -34,6 +34,8 @@ internal static class Program
             Console.Error.WriteLine("Legacy 0.113 fixtures require the v0.51.7 source. For 0.114 see the current multiplayer commands in --help and the game-hosted scenarios in docs/TEST_MATRIX.md.");
             return 2;
         }
+        if (rawArgs is ["--verify-hot-team-long-term"])
+            return HotTeamChecks.Run(longTermOnly: true);
         if (rawArgs is ["--verify-hot-team-resources"])
             return HotTeamChecks.Run(resourcesOnly: true);
         if (rawArgs is ["--verify-hot-team-powers"])
@@ -419,6 +421,7 @@ internal sealed record HarnessOptions
           --out <dir>            产物目录（默认 <workspace>/offline）
           --workspace <dir>      工作区目录（默认 .local/offline-harness）
           --verify-hot-team       双玩家原生结算、出牌归属与手动建议
+          --verify-hot-team-long-term   比较多人立即斩杀和阶段后击杀的首回合建议
           --multiplayer-strategy-contracts   三周期阶段账本和战损取舍
           --language <code>      本地化语言码（默认 eng）
           --verbose-game-log     把游戏 info/debug 日志打到标准输出

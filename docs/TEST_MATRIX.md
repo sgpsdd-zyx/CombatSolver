@@ -2,6 +2,18 @@
 
 多人离线入口为 `OfflineSearchHarness --verify-hot-team`。双人原生局面覆盖箭矢归属、群攻、队友额外回合、跨角色用药及本机选路。范围与本轮执行结果见[合并与验证记录](archive/strategy/upstream-106-preflight-20261201.md)。
 
+## 1.0.8 多人阶段后击杀
+
+`OfflineSearchHarness --verify-hot-team-long-term` 使用同一双铁甲牌组、相同种子和冻结随机状态。测试侧保持队友手动空过。束宽 12、1,200 节点、12 秒上限，三个血量变体属于同一个受控局面。
+
+| 敌人初始生命 | 1.0.7 首选 | 1.0.8 首选 | 直接证据 |
+| --- | --- | --- | --- |
+| 42 | 即时攻击 | 即时攻击 | 首回合清场，本机剩 80 HP |
+| 106 | 即时攻击 | 恶魔形态 | 本版展开 214 节点。将完整条件路线交给游戏程序集逐张回放，经过三个敌方周期后清场，本机剩 65 HP。先前同根的直接攻击对照经过四个敌方周期，剩 54 HP |
+| 190 | 恶魔形态 | 恶魔形态 | 长战的首动作保留铺垫，未以该有限搜索给出整场结果 |
+
+同一入口还检查阶段后胜利的建议截取、胜局代价相同时的周期比较、用药／保命消耗／队友伤亡与安全前缀的取舍，以及保留一条胜利和两种铺垫时的容量上限。`--verify-hot-team` 覆盖从全队根生成面板建议并重放前缀。`--multiplayer-strategy-contracts` 检查个人贡献与指定用药。原生回放通过离线宿主调用游戏程序集。游戏无头场景 `MULTIPLAYER-SHARED-DAMAGE` 通过 19 项原生状态、分支、阶段记账与增量检查。真人联机胜率与可见性能未测。
+
 ## 多人 0.114 原生对照
 
 本轮通过的游戏宿主场景包括 `MULTIPLAYER-TOASTY-CONTROLS`、`MULTIPLAYER-ARROW-OWNERSHIP`、`MULTIPLAYER-SHARED-DAMAGE`、`MULTIPLAYER-RELIC-OWNERSHIP`、`MULTIPLAYER-RELIC-EXTRA-TURN-SOURCE`、标准与恐惧模式 `MULTIPLAYER-MODE-MOVES` 及 `MULTIPLAYER-TARGETED-MOVES`。额外回合覆盖仅队友、仅本机和双方参加三种情况。离线 `--verify-hot-team-block` 用本机与队友不同的敏捷值和队友脆弱对照三张格挡牌。`--verify-hot-team-powers` 逐步核对拦截后的受击、跨玩家生成灵魂与能力牌复制。`--verify-hot-team-resources` 对照金币、最大生命、队友死亡、复活和监听恢复。历史单人验证按各自版本列在下方。

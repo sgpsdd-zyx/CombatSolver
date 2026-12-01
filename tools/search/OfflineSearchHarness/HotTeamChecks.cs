@@ -23,20 +23,28 @@ using MegaCrit.Sts2.Core.Models.Characters;
 
 namespace OfflineSearchHarness;
 
-internal static class HotTeamChecks
+internal static partial class HotTeamChecks
 {
-    public static int Run(bool supportOnly = false, bool powersOnly = false, bool resourcesOnly = false)
+    public static int Run(bool supportOnly = false, bool powersOnly = false, bool resourcesOnly = false, bool longTermOnly = false)
     {
         var loop = new MainLoopContext();
         var workspace = Path.Combine(Directory.GetCurrentDirectory(), ".local", "offline-harness", "hot-team");
         GameBootstrap.EnsureBootstrapped(loop, new HarnessOptions { WorkspaceDirectory = workspace, OutputDirectory = workspace });
         try
         {
-            var scenario = new HarnessScenario("FOOL", "FUZZY_WURM_CRAWLER_WEAK", "TEAMHOT106", 0, 0);
-            loop.RunUntilCompleted(OfflineCombat.EnterCombatRoomAsync(scenario, ModelDb.Character<Fool>()),
-                TimeSpan.FromSeconds(30), "enter two-Fool combat");
+            var scenario = longTermOnly
+                ? new HarnessScenario("IRONCLAD", "FUZZY_WURM_CRAWLER_WEAK", "LONGVIEW106", 0, 0)
+                : new HarnessScenario("FOOL", "FUZZY_WURM_CRAWLER_WEAK", "TEAMHOT106", 0, 0);
+            CharacterModel teammate = longTermOnly ? ModelDb.Character<Ironclad>() : ModelDb.Character<Fool>();
+            loop.RunUntilCompleted(OfflineCombat.EnterCombatRoomAsync(scenario, teammate),
+                TimeSpan.FromSeconds(30), "enter two-player combat");
             var combat = OfflineCombat.WaitForPlayableCombat(loop);
             Player local = LocalContext.GetMe(combat)!;
+            if (longTermOnly)
+            {
+                VerifyLongTerm(combat, local, loop);
+                return 0;
+            }
             if (resourcesOnly)
             {
                 VerifyMemberResources(combat, local, loop);
@@ -123,12 +131,7 @@ internal static class HotTeamChecks
                 hits[root.LocalIndex] == 0 && hits[1 - root.LocalIndex] == 1 &&
                 defending.TotalDamage == 2 && defending.LocalDamage == 0 && defending.UnattributedDamage == 0,
                 "separate recipient block and teammate-owned damage");
-            // OfflineCombat uses a singleplayer transport. Use the native multiplayer readiness
-            // condition while the game executes its own side transitions for both players.
-            GameBootstrap.Harmony.Patch(AccessTools.Method(typeof(CombatManager), "AllPlayersReadyToEndTurn",
-                [typeof(CombatTurnState)]), prefix: new HarmonyMethod(typeof(HotTeamChecks), nameof(Ready)));
-            GameBootstrap.Harmony.Patch(AccessTools.Method(typeof(Godot.Time), nameof(Godot.Time.GetTicksMsec)),
-                prefix: new HarmonyMethod(typeof(HotTeamChecks), nameof(Clock)));
+            EnableNativeTeamTurns();
             var next = defending.Fork();
             int currentTurn = local.PlayerCombatState.TurnNumber;
             var end = next.StepLocalAction(new HotExecScratch(), HotAction.EndTurn());
@@ -459,6 +462,16 @@ internal static class HotTeamChecks
         var actual = ContinuationStamp.CaptureTeam(observed);
         Check(projected == actual, "paused Toasty full party: " + projected.DescribeFirstDifference(actual));
         Console.WriteLine("Native Toasty pause and both members after the manual selection matched.");
+    }
+
+    private static void EnableNativeTeamTurns()
+    {
+        // OfflineCombat uses a singleplayer transport. Use the native multiplayer readiness
+        // condition while the game executes its own side transitions for both players.
+        GameBootstrap.Harmony.Patch(AccessTools.Method(typeof(CombatManager), "AllPlayersReadyToEndTurn",
+            [typeof(CombatTurnState)]), prefix: new HarmonyMethod(typeof(HotTeamChecks), nameof(Ready)));
+        GameBootstrap.Harmony.Patch(AccessTools.Method(typeof(Godot.Time), nameof(Godot.Time.GetTicksMsec)),
+            prefix: new HarmonyMethod(typeof(HotTeamChecks), nameof(Clock)));
     }
 
     private static void WaitForPlay(Player player, int previousTurn, MainLoopContext loop)
