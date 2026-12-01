@@ -1,19 +1,9 @@
 # Upstream
 
-- Source: [KKKKhazix/khazix-skills, neat-freak](https://github.com/KKKKhazix/khazix-skills/tree/4f2db09802736ac8130ddf8dd6121435b5a41b55/neat-freak).
-- Revision: `4f2db09802736ac8130ddf8dd6121435b5a41b55`.
-- Skill metadata version: `3.0.0`.
-- Installed on: `2026-09-17`, using the Codex skill-installer helper.
-- License: upstream repository [MIT license](LICENSE), retained verbatim.
+This repository vendors neat-freak **4.0.0** from commit `1cff16da300db915032a213b28bc7fbe91784986`, updated on 2026-12-01. The installation includes the skill entry point, four references, the inventory script, and the upstream MIT license. [Upstream source](https://github.com/KKKKhazix/khazix-skills/tree/1cff16da300db915032a213b28bc7fbe91784986/neat-freak) · [License](LICENSE)
 
-This project installs skills in `.agents/skills/`, as exposed by its Codex
-environment. The generic path examples in `references/agent-paths.md` do not
-override that location or the project's `AGENTS.md`.
+The project loads this copy from `.agents/skills/`. On upgrade, preserve these local adaptations.
 
-Included: `SKILL.md`, four references, the inventory script, and the license.
-Upstream skill-development evaluation fixtures are not part of this project's
-skill installation. No CombatSolver runtime code depends on this skill.
-
-Local adaptation: the inventory script also skips `.local`, `.godot`, `bin`,
-and `obj`, so routine inventories avoid game reference sources and build
-artifacts. Skill instructions and references otherwise retain upstream text.
+- The upstream compatibility note lives under `metadata` to match the Codex skill validator.
+- The inventory script skips `.local`, `.godot`, `bin`, and `obj` when listing and counting Markdown files.
+- The verification reference covers scoped worktree removal and retention of branch refs, release packages, and publication records. [Cleanup procedure](references/verification.md#清场之前)
