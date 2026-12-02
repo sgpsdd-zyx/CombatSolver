@@ -11,7 +11,7 @@ internal sealed record MultiplayerHotObservation(MultiplayerPlanValue Value, Mul
     public MultiplayerHotHistory History { get; } = new(Value, Previous?.History);
 }
 internal sealed record MultiplayerHotCandidate(HotTeamBranch Branch, MultiplayerHotStep? Path, MultiplayerHotObservation? Cycles,
-    MultiplayerPlanValue Current, uint ForcedSlots, int Actions, string? FirstSetupPower, bool WaitingForPeer = false);
+    MultiplayerPlanValue Current, uint ForcedSlots, int Actions, string? FirstSetupPower, bool WaitingForPeer = false, bool OpensPlayableDraw = false);
 internal sealed record MultiplayerHotResult(MultiplayerHotCandidate Best, MultiplayerHotStep? Advice,
     int ComparisonCycle, int DeepestCycle, int Expanded, int Transitions, int FrontierSize, TimeSpan Elapsed);
 
@@ -20,6 +20,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
     private readonly MultiplayerSearchPolicy _advisor = policy.Multiplayer ?? throw new ArgumentException("Missing multiplayer policy.");
     private readonly MultiplayerContributionObjective _objective = policy.Multiplayer?.Objective ?? throw new ArgumentException("Missing stage objective.");
     private readonly HotTeamRoot _team = root.Team ?? throw new ArgumentException("Missing frozen team root.");
+    private readonly int[] _initialSeatHp = root.Team!.Members.Select(member => member.Combat.RootState.Player.CurrentHp).ToArray();
     private readonly SolverSearchProfile _profile = policy.Multiplayer!.ResolveSearchProfile(policy);
     private readonly Stopwatch _clock = new();
     private int _transitions;
@@ -226,17 +227,40 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
                 cost += HotPotionPolicy.ComputePotionDefCost(def, rules.HasRenewablePotionShapedRock, root.InitialPlayerMaxHp, policy.PotionStrategy.Thresholds);
             potions++;
         }
-        if (setupPower == null && move.Action.Kind == HotActionKind.PlayCard)
+        bool opensPlayableDraw = false;
+        if (move.Action.Kind == HotActionKind.PlayCard)
         {
             var card = rules.Cards[before.Cards[move.Action.SlotOrHandIdx].CardDefId];
-            if (card.Type == CardType.Power) setupPower = card.Entry;
+            if (card.Type == CardType.Power) setupPower ??= card.Entry;
+            ref var after = ref branch.State(actor);
+            if (!waitingForPeer && card.Type == CardType.Skill && after.HistoryCardsDrawn > before.HistoryCardsDrawn
+                && parent.Branch.EnemyCycles == branch.EnemyCycles && before.PlayerTurnNumber == after.PlayerTurnNumber)
+                opensPlayableDraw = HasNewPlayableCard(in before, branch, actor, rules);
         }
         var path = new MultiplayerHotStep(move, prefix, parent.Path);
         var facts = Facts(branch, potions, cost);
         _deepest = Math.Max(_deepest, facts.Cycle);
         var observations = branch.EnemyCycles == parent.Branch.EnemyCycles ? parent.Cycles
             : new MultiplayerHotObservation(facts with { Comparable = true }, path, parent.Cycles);
-        return [new(branch, path, observations, facts, forced, parent.Actions + 1, setupPower, waitingForPeer)];
+        return [new(branch, path, observations, facts, forced, parent.Actions + 1, setupPower, waitingForPeer, opensPlayableDraw)];
+    }
+
+    private static bool HasNewPlayableCard(in CombatHotState before, HotTeamBranch branch, int actor, HotRules rules)
+    {
+        ref var after = ref branch.State(actor);
+        for (int i = 0; i < after.HandCount; i++)
+        {
+            ref readonly var card = ref after.Cards[i];
+            int j = 0;
+            while (j < before.HandCount && before.Cards[j].CardUid != card.CardUid) j++;
+            if (j < before.HandCount || !HotCombatEngine.CanPlayCard(in after, branch.Cold(actor), rules, i)) continue;
+
+            var target = HotCombatEngine.GetEffectiveCardTargetType(in after, in card, rules.Cards[card.CardDefId], rules);
+            if (target is not (TargetType.AnyAlly or TargetType.AnyPlayer)) return true;
+            for (int seat = 0; seat < branch.Root.Members.Count; seat++)
+                if (branch.IsLegalCardRecipient(actor, target, seat)) return true;
+        }
+        return false;
     }
 
     private MultiplayerPlanValue Facts(HotTeamBranch branch, int potions, int cost)
@@ -246,14 +270,24 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
         int enemyHp = HotTeamBranch.EffectiveEnemyHp(in state, rules), enemies = 0, survivors = 0;
         for (int i = 0; i < state.EnemyCount; i++)
             if (state.Enemies[i].Vital.CurrentHp > 0 || state.Enemies[i].DeathPhase == HotDeathPhase.Reviving) enemies++;
+        int peerHp = 0, peerHpLoss = 0;
         for (int i = 0; i < _team.Members.Count; i++)
-            if (branch.State(i).Player.CurrentHp > 0) survivors++;
+        {
+            int hp = branch.State(i).Player.CurrentHp;
+            if (hp > 0) survivors++;
+            if (i == _team.LocalIndex) continue;
+            peerHp += hp;
+            peerHpLoss += Math.Max(0, _initialSeatHp[i] - hp);
+        }
         bool won = state.TerminalOutcome == HotCombatOutcome.Victory;
         bool dead = state.Player.CurrentHp <= 0 || state.TerminalOutcome is HotCombatOutcome.Defeat or HotCombatOutcome.EventDefeat;
         return new(won || dead, won, dead, state.Player.CurrentHp, state.Player.MaxHp,
             state.Counters[(int)HotCounterSlot.PlayerCumulativeHpLost], state.DeathSaveUseCount, enemyHp, enemies,
             survivors, potions, cost, _objective.Progress(enemyHp, branch.LocalDamage, branch.TotalDamage), branch.EnemyCycles)
-        { LocalDamage = branch.LocalDamage, TotalDamage = branch.TotalDamage, UnattributedDamage = branch.UnattributedDamage };
+        {
+            PeerHp = peerHp, PeerHpLoss = peerHpLoss,
+            LocalDamage = branch.LocalDamage, TotalDamage = branch.TotalDamage, UnattributedDamage = branch.UnattributedDamage
+        };
     }
 
     private static MultiplayerHotObservation? AtDepth(MultiplayerHotCandidate node, int depth)
@@ -289,7 +323,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
         double weight = 0.5 * Math.Pow(0.95, Math.Max(0, tail.Cycle - stage.Cycle - 1));
         double gain = hp * Math.Clamp((Scored(tail) - Scored(stage)) / Math.Max(1, _objective.TargetDamage), 0, 1);
         int loss = Math.Max(0, stage.Hp - tail.Hp) + Math.Max(0, stage.MaxHp - tail.MaxHp)
-            + Math.Max(0, tail.PotionCost - stage.PotionCost)
+            + Math.Max(0, tail.PeerHpLoss - stage.PeerHpLoss) + Math.Max(0, tail.PotionCost - stage.PotionCost)
             + (Math.Max(0, tail.DeathSaves - stage.DeathSaves) + Math.Max(0, stage.TeamSurvivors - tail.TeamSurvivors)
             + (tail.Dead && !stage.Dead ? 1 : 0)) * hp;
         double estimate = cost + weight * (loss - gain);
@@ -309,7 +343,9 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
         }).OrderBy(n => n.Stage.Dead).ThenByDescending(n => n.Stage.Comparable)
             .ThenBy(n => n.Price.Cost).ThenByDescending(n => n.Node.Current.SurvivingVictory)
             .ThenBy(n => n.Node.Current.SurvivingVictory ? n.Node.Current.Cycle : 0)
-            .ThenBy(n => n.Price.Uncapped).ThenBy(n => n.Stage.AliveEnemies).ThenBy(n => n.Stage.EnemyHp)
+            .ThenBy(n => n.Price.Uncapped)
+            .ThenByDescending(n => n.Node.Current.SurvivingVictory ? n.Node.Current.PeerHp : n.Stage.PeerHp)
+            .ThenBy(n => n.Stage.AliveEnemies).ThenBy(n => n.Stage.EnemyHp)
             .ThenByDescending(n => n.Stage.Hp).ThenBy(n => n.Node.Actions);
 
         var kept = new List<(MultiplayerHotCandidate Node, MultiplayerPlanValue Stage, double Cost)>();
@@ -349,6 +385,9 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
         Take(ranked[0]);
         if (setup != null && representatives.Count < _profile.BeamWidth)
             Take(ranked.FirstOrDefault(n => n.FirstSetupPower != null && n.FirstSetupPower != setup.FirstSetupPower));
+        // A draw earns one expansion to try the new hand, never a score bonus.
+        if (representatives.Count < _profile.BeamWidth)
+            Take(ranked.FirstOrDefault(n => n.OpensPlayableDraw));
         foreach (var n in ranked) Take(n);
         return representatives;
     }

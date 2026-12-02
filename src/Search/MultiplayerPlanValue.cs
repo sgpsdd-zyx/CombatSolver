@@ -4,6 +4,8 @@ internal readonly record struct MultiplayerPlanValue(bool Comparable, bool Won, 
     int Hp, int MaxHp, int HpLost, int DeathSaves, int EnemyHp, int AliveEnemies,
     int TeamSurvivors, int Potions, int PotionCost, int Progress, int Cycle)
 {
+    public int PeerHpLoss { get; init; }
+    public int PeerHp { get; init; }
     public long LocalDamage { get; init; }
     public long TotalDamage { get; init; }
     public long UnattributedDamage { get; init; }
@@ -21,7 +23,7 @@ internal static class MultiplayerQuotaSelection
 {
     public static double ResourceCost(MultiplayerPlanValue value, MultiplayerContributionObjective objective,
         int rootHp, int rootMaxHp)
-        => value.HealthCost(rootHp, rootMaxHp) + value.PotionCost
+        => value.HealthCost(rootHp, rootMaxHp) + value.PeerHpLoss + value.PotionCost
             + value.DeathSaves * Math.Max(1, rootHp)
             + Math.Max(0, objective.ParticipantCount - value.TeamSurvivors) * Math.Max(1, rootHp);
 
@@ -36,10 +38,12 @@ internal static class MultiplayerQuotaSelection
             && left.Won == right.Won && left.Dead == right.Dead
             && left.Progress >= right.Progress && left.EnemyHp <= right.EnemyHp
             && left.AliveEnemies <= right.AliveEnemies && left.Hp >= right.Hp
+            && left.PeerHpLoss <= right.PeerHpLoss && left.PeerHp >= right.PeerHp
             && left.MaxHp >= right.MaxHp && left.HpLost <= right.HpLost
             && left.DeathSaves <= right.DeathSaves && left.TeamSurvivors >= right.TeamSurvivors
             && left.Potions <= right.Potions && left.PotionCost <= right.PotionCost
             && (left.Progress > right.Progress || left.EnemyHp < right.EnemyHp
                 || left.HealthCost(rootHp, rootMaxHp) < right.HealthCost(rootHp, rootMaxHp)
+                || left.PeerHpLoss < right.PeerHpLoss || left.PeerHp > right.PeerHp
                 || left.PotionCost < right.PotionCost || left.TeamSurvivors > right.TeamSurvivors);
 }

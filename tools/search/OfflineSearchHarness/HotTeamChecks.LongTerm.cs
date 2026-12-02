@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.ValueProps;
 
 namespace OfflineSearchHarness;
 
@@ -65,6 +66,68 @@ internal static partial class HotTeamChecks
         Console.WriteLine("PASS --verify-hot-team-long-term");
     }
 
+    private static void VerifyTactic(string tactic, CombatState combat, Player local, MainLoopContext loop)
+    {
+        var cards = local.PlayerCombatState!;
+        var peer = combat.Players.Single(player => player != local);
+        void Native(Task task) => loop.RunUntilCompleted(task, TimeSpan.FromSeconds(6), "prepare team tactic");
+        void Add(CardModel definition, PileType pile, bool upgrade = false)
+        {
+            var card = combat.CreateCard(definition, local);
+            if (upgrade) card.UpgradeInternal();
+            Native(CardPileCmd.AddGeneratedCardToCombat(card, pile, local));
+        }
+        Native(CardPileCmd.RemoveFromCombat(cards.AllCards.ToArray(), true));
+        if (tactic is "guard" or "covered")
+        {
+            Add(ModelDb.Card<Lift>(), PileType.Hand);
+            cards.Energy = 1;
+            if (tactic == "covered") Native(CreatureCmd.GainBlock(peer.Creature, 4, ValueProp.Unpowered, null));
+        }
+        else
+        {
+            Add(ModelDb.Card<StrikeIronclad>(), PileType.Hand);
+            Add(ModelDb.Card<SwordBoomerang>(), PileType.Hand);
+            Add(ModelDb.Card<IronWave>(), PileType.Hand);
+            Add(ModelDb.Card<TwinStrike>(), PileType.Hand);
+            Add(ModelDb.Card<Skim>(), PileType.Hand);
+            cards.Energy = tactic == "draw" ? 4 : 3;
+        }
+        for (int i = 0; i < 5; i++) Add(ModelDb.Card<Bludgeon>(), PileType.Draw, upgrade: true);
+        peer.Creature.SetCurrentHpInternal(20);
+        var enemy = combat.Enemies.Single();
+        enemy.SetMaxHpInternal(42);
+        enemy.SetCurrentHpInternal(42);
+        var root = CombatRootSnapshot.Capture(combat);
+        var objective = new MultiplayerContributionSession().Observe(root.MultiplayerObservation!);
+        var advisor = new MultiplayerSearchPolicy { Objective = objective };
+        var settings = SolverController.CaptureSearchPolicy(SolverSettings.Capture(), combat, false, null);
+        var policy = advisor.Apply(settings with
+        {
+            FixedBudget = true, BudgetOverrideMilliseconds = 12_000,
+            Profile = settings.Profile with { BeamWidth = 4, MaxExpandedNodes = 1_200 },
+        });
+        var route = new MultiplayerHotSearch(root, policy, 0).Solve(CancellationToken.None);
+        var first = route.Advice!;
+        while (first.Previous != null) first = first.Previous;
+        var action = first.Move.Action;
+        string opening = action.Kind == HotActionKind.PlayCard ? cards.Hand.Cards[action.SlotOrHandIdx].Id.Entry : action.Kind.ToString();
+        Check(route.Best.Current.SurvivingVictory && route.Expanded <= 1_200, "bounded winning line");
+        ReplayWinningLine(combat, local, loop, route.Best);
+        Console.WriteLine($"tactic={tactic} opening={opening} cycles={route.Best.Current.Cycle} "
+            + $"localHp={local.Creature.CurrentHp} peerHp={peer.Creature.CurrentHp} expanded={route.Expanded}");
+        var actual = (Opening: opening, Cycle: route.Best.Current.Cycle, LocalHp: local.Creature.CurrentHp, PeerHp: peer.Creature.CurrentHp);
+        bool expected = tactic switch
+        {
+            "guard" => actual == ("LIFT", 1, 76, 20),
+            "covered" => actual == ("EndTurn", 1, 76, 20),
+            "draw" => actual == ("SKIM", 0, 80, 20),
+            "unaffordable" => actual is { Opening: not "SKIM", Cycle: 1, LocalHp: 80, PeerHp: 16 },
+            _ => throw new ArgumentOutOfRangeException(nameof(tactic))
+        };
+        Check(expected, "native outcome for " + tactic);
+    }
+
     private static void VerifyConditionalRanking(MultiplayerHotSearch search, MultiplayerHotCandidate winner)
     {
         var mark = winner.Cycles!;
@@ -115,11 +178,14 @@ internal static partial class HotTeamChecks
             Check(action.Kind == HotActionKind.PlayCard && step.Choices.Length == 0, "expected native card or end turn");
             var card = cards.Hand.Cards[action.SlotOrHandIdx];
             Check(card.CanPlay(), "selected card playable in native replay");
-            loop.RunUntilCompleted(PlayNative(card, action.TargetEnemySlot >= 0 ? enemy : null),
+            var target = step.Move.Recipient is int seat ? combat.Players[seat].Creature : action.TargetEnemySlot >= 0 ? enemy : null;
+            loop.RunUntilCompleted(PlayNative(card, target),
                 TimeSpan.FromSeconds(6), "native long-term advice replay");
         }
         Check(enemy.CurrentHp == 0 && local.Creature.CurrentHp == winner.Current.Hp && cycles == winner.Current.Cycle
             && combat.Players.Count(p => p.Creature.IsAlive) == winner.Current.TeamSurvivors, "native victory and party outcome");
+        for (int i = 0; i < combat.Players.Count; i++)
+            Check(combat.Players[i].Creature.CurrentHp == winner.Branch.State(i).Player.CurrentHp, "native final HP for seat " + i);
         Console.WriteLine($"native replay: cycles={cycles}, localHp={local.Creature.CurrentHp}, enemyHp={enemy.CurrentHp}");
     }
 }
