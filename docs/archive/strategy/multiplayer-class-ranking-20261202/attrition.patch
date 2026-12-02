@@ -1,0 +1,37 @@
+--- a/src/HotSearch/MultiplayerHotSearch.cs
++++ b/src/HotSearch/MultiplayerHotSearch.cs
+@@ -336,10 +336,24 @@
+     {
+         int depth = cycle = input.Select(n => n.Current.Won ? _objective.RemainingCycles
+             : Math.Min(_objective.RemainingCycles, n.Current.Cycle)).DefaultIfEmpty().Max();
++        bool hasVictory = input.Exists(n => n.Current.SurvivingVictory);
+         var ranked = input.Select(node =>
+         {
+             var stage = AtDepth(node, depth)?.Value ?? node.Current;
+-            return (Node: node, Stage: stage, Price: FinalCost(node, stage));
++            var price = FinalCost(node, stage);
++            if (hasVictory && !node.Current.Won && !node.Current.Dead && !node.WaitingForPeer &&
++                stage.Comparable && node.Cycles is { Value: var observed })
++            {
++                int removed = root.MultiplayerObservation!.EnemyHp - observed.EnemyHp;
++                if (removed > 0 && observed.EnemyHp > 0 && observed.TeamSurvivors == _objective.ParticipantCount)
++                {
++                    int attrition = Math.Max(0, root.InitialPlayerHp - observed.Hp) + observed.PeerHpLoss;
++                    double remaining = attrition * Math.Min(1.0, (double)observed.EnemyHp / removed);
++                    double paid = MultiplayerQuotaSelection.ResourceCost(observed, _objective, root.InitialPlayerHp, root.InitialPlayerMaxHp);
++                    price.Cost = Math.Max(price.Cost, paid + remaining);
++                }
++            }
++            return (Node: node, Stage: stage, Price: price);
+         }).OrderBy(n => n.Stage.Dead).ThenByDescending(n => n.Stage.Comparable)
+             .ThenBy(n => n.Price.Cost).ThenByDescending(n => n.Node.Current.SurvivingVictory)
+             .ThenBy(n => n.Node.Current.SurvivingVictory ? n.Node.Current.Cycle : 0)
+@@ -349,7 +363,7 @@
+             .ThenByDescending(n => n.Stage.Hp).ThenBy(n => n.Node.Actions);
+
+         var kept = new List<(MultiplayerHotCandidate Node, MultiplayerPlanValue Stage, double Cost)>();
+-        bool needsVictory = input.Exists(n => n.Current.SurvivingVictory);
++        bool needsVictory = hasVictory;
+         int limit = _profile.BeamWidth * 4;
+         foreach (var item in ranked)
+         {

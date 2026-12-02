@@ -1,0 +1,55 @@
+--- a/src/HotSearch/MultiplayerHotSearch.cs
++++ b/src/HotSearch/MultiplayerHotSearch.cs
+@@ -106,6 +106,7 @@
+             starts = RetainForExpansion(starts);
+             if (!starts.Contains(first)) starts.Insert(0, first);
+         }
++        var followups = new Dictionary<MultiplayerHotObservation, Dictionary<int, (int Hp, int PeerHp, double Cost)>>(ReferenceEqualityComparer.Instance);
+         for (int cycle = 0; cycle < _advisor.Horizon && starts.Count > 0 && !Stopped; cycle++)
+         {
+             int layers = _advisor.RemainingCycleLayers(cycle);
+@@ -126,7 +127,19 @@
+                         foreach (var candidate in Expand(parent, move, [], scratch, token))
+                         {
+                             var facts = candidate.Current;
+-                            if (Eligible(candidate, required)) finals.Add(candidate);
++                            if (Eligible(candidate, required))
++                            {
++                                finals.Add(candidate);
++                                if (!candidate.WaitingForPeer && !facts.Dead && facts.Cycle > _objective.RemainingCycles &&
++                                    AtDepth(candidate, _objective.RemainingCycles) is { } prefix)
++                                {
++                                    if (!followups.TryGetValue(prefix, out var cycles)) followups.Add(prefix, cycles = []);
++                                    var cost = MultiplayerQuotaSelection.ResourceCost(facts, _objective, root.InitialPlayerHp, root.InitialPlayerMaxHp);
++                                    if (cycles.TryGetValue(facts.Cycle, out var prior))
++                                        cycles[facts.Cycle] = (Math.Max(prior.Hp, facts.Hp), Math.Max(prior.PeerHp, facts.PeerHp), Math.Min(prior.Cost, cost));
++                                    else cycles.Add(facts.Cycle, (facts.Hp, facts.PeerHp, cost));
++                                }
++                            }
+                             if (candidate.WaitingForPeer || facts.Won || facts.Dead || facts.Cycle >= _advisor.Horizon) continue;
+                             if (facts.Cycle > parent.Current.Cycle) nextCycle.Add(candidate);
+                             else if (visited.Add((candidate.Branch.ComputeHash(), facts.LocalDamage, facts.TotalDamage,
+@@ -147,6 +160,23 @@
+         if (finals.Count == 0)
+             throw new InvalidOperationException("本次预算内没有找到符合用药要求的多人建议。");
+         var best = finals[0];
++        if (!best.Current.Won && !best.Current.Dead && !best.WaitingForPeer && AtDepth(best, depth) is { } cut &&
++            followups.TryGetValue(cut, out var later))
++        {
++            foreach (var winner in finals.Where(n => n.Current.SurvivingVictory))
++            {
++                var finish = winner.Current;
++                if (!later.TryGetValue(finish.Cycle, out var competing) ||
++                    finish.Potions > cut.Value.Potions || finish.DeathSaves > cut.Value.DeathSaves ||
++                    finish.TeamSurvivors < cut.Value.TeamSurvivors || finish.MaxHp < cut.Value.MaxHp) continue;
++                double paid = MultiplayerQuotaSelection.ResourceCost(finish, _objective, root.InitialPlayerHp, root.InitialPlayerMaxHp);
++                if (finish.Hp >= competing.Hp && finish.PeerHp >= competing.PeerHp && paid <= competing.Cost)
++                {
++                    best = winner;
++                    break;
++                }
++            }
++        }
+         var observed = AtDepth(best, depth);
+         // Later conditional actions inform ranking. Only the selected stage is presented as advice.
+         var advice = SelectAdvice(best.Path, observed?.Path, required,

@@ -1,5 +1,9 @@
 # CombatSolver 开发笔记
 
+## 多人策略实验
+
+离线宿主新增六职业跨遭遇的双人基准。两种长线排序候选在铁甲诊断用例中改善首牌，但均在常规混合牌组中出现退步，保留 1.0.9 的生产策略。[六职业对照](archive/strategy/multiplayer-class-ranking-20261202/README.md)
+
 ## 多人 fork 已发布记录
 
 1.0.9 的队友生命评分与抽牌铺垫见[开发归档](archive/development/multiplayer-109-20261201.md)，交付记录见[发布凭证](releases/1.0.9-PUBLISH.md)。

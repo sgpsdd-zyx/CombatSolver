@@ -2,6 +2,7 @@
 
 [返回归档](../README.md)。以下文件保持各自的源码基线、失败和未验证项；归档不表示已修复。
 
+- [1.0.9 多人长线排序的六职业对照](multiplayer-class-ranking-20261202/README.md)
 - [本 fork 截至 0.48.1 的策略索引](multiplayer-index-through-0481.md)
 - [官方 1.0.6 合并、多人原生对照与 fork 1.0.7 定版](upstream-106-preflight-20261201.md)
 - [官方 0.51.5 合并、验证与发布收尾](upstream-0515-merge-20261114.md)

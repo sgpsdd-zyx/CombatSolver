@@ -1,5 +1,7 @@
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Map;
@@ -25,7 +27,8 @@ internal sealed record HarnessScenario(
 /// </summary>
 internal static class OfflineCombat
 {
-    public static async Task EnterCombatRoomAsync(HarnessScenario scenario, CharacterModel? teammate = null)
+    public static async Task EnterCombatRoomAsync(HarnessScenario scenario, CharacterModel? teammate = null,
+        IReadOnlyList<string>? localRewardCards = null)
     {
         CharacterModel character = ResolveUnique(ModelDb.AllCharacters, scenario.CharacterId, "角色");
         EncounterModel encounter = ResolveUnique(
@@ -50,6 +53,15 @@ internal static class OfflineCombat
         HarnessLog.Trace("set_up_new_singleplayer");
         await RunManager.Instance.FinalizeStartingRelics();
         HarnessLog.Trace("finalize_starting_relics");
+        if (localRewardCards is { Count: > 0 })
+        {
+            var owner = runState.Players.Single(player => player.NetId == 1uL);
+            foreach (string entry in localRewardCards)
+            {
+                var definition = ResolveUnique(ModelDb.AllCards, entry, "奖励牌");
+                await CardPileCmd.Add(runState.CreateCard(definition, owner), PileType.Deck);
+            }
+        }
         RunManager.Instance.Launch();
         HarnessLog.Trace("launch");
         await RunManager.Instance.EnterAct(0, doTransition: false);

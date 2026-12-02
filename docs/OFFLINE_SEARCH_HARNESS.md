@@ -6,6 +6,8 @@
 
 `tools/search/OfflineSearchHarness` 直接在纯 .NET 进程内引导游戏静态表与 Mod 运行时，脱离 Godot 界面驱动 `HotRootBuilder`、`HotCombatEngine` 与 `HotSearchCoordinator`。日常开发、内核校验、差分测试与 A/B 调优均优先使用本工具。
 
+`--bench-hot-team <角色ID> starter|group|hopper|mercenary` 输出原生双人局面的双方余血、回合数与清场或伤亡边界。每局独立启动宿主，可用 `OFFLINE_HARNESS_COMBATSOLVER_DLL` 指向对照 DLL。[角色、固定输入与用法](archive/strategy/multiplayer-class-ranking-20261202/README.md)
+
 ## 1. 构建与位置
 
 ```powershell

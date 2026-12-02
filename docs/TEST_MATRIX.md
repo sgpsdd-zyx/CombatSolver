@@ -2,6 +2,10 @@
 
 多人离线入口为 `OfflineSearchHarness --verify-hot-team`。双人原生局面覆盖箭矢归属、群攻、队友额外回合、跨角色用药及本机选路。1.0.7 合并时的执行结果见[合并与验证记录](archive/strategy/upstream-106-preflight-20261201.md)。
 
+## 多人六职业长线对照
+
+`--bench-hot-team <角色ID> starter|group|hopper|mercenary` 使用双人原生牌组与自然洗牌，每回合从队友行动后的战场重算本机建议。胜负、两人余血和回合数按职业分别比较。[24 个局面的结果与边界](archive/strategy/multiplayer-class-ranking-20261202/README.md)
+
 ## 1.0.9 多人保护队友与抽牌铺垫
 
 `OfflineSearchHarness --verify-hot-team-tactics <局面>` 可复跑四种双人局面。保护队友使用 `guard` 和 `covered`，抽牌斩杀使用 `draw` 和 `unaffordable`。固定预算、逐步对照与双方终局生命见[1.0.9 测试归档](archive/testing/multiplayer-109-20261201.md)。

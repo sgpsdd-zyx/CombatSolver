@@ -34,6 +34,8 @@ internal static class Program
             Console.Error.WriteLine("Legacy 0.113 fixtures require the v0.51.7 source. For 0.114 see the current multiplayer commands in --help and the game-hosted scenarios in docs/TEST_MATRIX.md.");
             return 2;
         }
+        if (rawArgs is ["--bench-hot-team", var character, var scenario])
+            return HotTeamChecks.RunClassBenchmark(character, scenario);
         if (rawArgs is ["--verify-hot-team-tactics", "guard" or "covered" or "draw" or "unaffordable"])
             return HotTeamChecks.Run(tactic: rawArgs[1]);
         if (rawArgs is ["--verify-hot-team-long-term"])
@@ -423,6 +425,7 @@ internal sealed record HarnessOptions
           --out <dir>            产物目录（默认 <workspace>/offline）
           --workspace <dir>      工作区目录（默认 .local/offline-harness）
           --verify-hot-team       双玩家原生结算、出牌归属与手动建议
+          --bench-hot-team <角色ID> starter|group|hopper|mercenary  双人原生战斗，输出本机与队友各自余血
           --verify-hot-team-tactics guard|covered|draw|unaffordable  回放队友防护或抽牌铺垫的多人选路
           --verify-hot-team-long-term   比较多人立即斩杀和阶段后击杀的首回合建议
           --multiplayer-strategy-contracts   三周期阶段账本和战损取舍

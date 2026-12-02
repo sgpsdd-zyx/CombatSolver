@@ -4,6 +4,7 @@
 
 ## 本 fork 历史
 
+- [1.0.9 多人长线排序的六职业对照](../strategy/multiplayer-class-ranking-20261202/README.md)。
 - [截至 0.48.1 的实施与验证](advisor-history-through-0481.md)。
 - [本机玩家设计](CombatSolver_Multiplayer_Local_Player_Design.md)与[策略研究](CombatSolver_Multiplayer_Strategy_Research_and_Design.md)。
 - [历史策略索引](../strategy/multiplayer-index-through-0481.md)、[开发快照](../development/multiplayer-through-0481.md)、[测试快照](../testing/multiplayer-through-0481.md)。
