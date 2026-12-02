@@ -1,0 +1,142 @@
+diff --git a/src/HotSearch/MultiplayerHotSearch.cs b/src/HotSearch/MultiplayerHotSearch.cs
+index db809792..52899954 100644
+--- a/src/HotSearch/MultiplayerHotSearch.cs
++++ b/src/HotSearch/MultiplayerHotSearch.cs
+@@ -27,6 +27,9 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+     private int _expanded;
+     private int _deepest;
+     private int _replayed;
++    private int _probePairs;
++    private int _promoted;
++    private int _maxBoundary;
+ 
+     private bool Stopped => _expanded >= _profile.MaxExpandedNodes ||
+         _clock.ElapsedMilliseconds >= _profile.SoftTimeBudgetMilliseconds || policy.Interaction?.StopRequested == true;
+@@ -109,9 +112,9 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+         for (int cycle = 0; cycle < _advisor.Horizon && starts.Count > 0 && !Stopped; cycle++)
+         {
+             int layers = _advisor.RemainingCycleLayers(cycle);
+-            int allowance = Math.Max(starts.Count, (_profile.MaxExpandedNodes - _expanded) / layers);
++            int allowance = Math.Max(cycle == 0 ? starts.Count : Math.Min(starts.Count, _profile.BeamWidth), (_profile.MaxExpandedNodes - _expanded) / layers);
+             int endOfLayer = Math.Min(_profile.MaxExpandedNodes, _expanded + allowance);
+-            List<MultiplayerHotCandidate> frontier = starts, nextCycle = [];
++            List<MultiplayerHotCandidate> frontier = cycle == 0 ? starts : SelectCycleStarts(starts, endOfLayer, scratch, token), nextCycle = [];
+             var visited = new HashSet<(HotHash128 State, long Local, long Total, long Shared, MultiplayerHotHistory? History, uint Forced, int Potions, int Cost)>();
+             while (frontier.Count > 0 && _expanded < endOfLayer && !Stopped)
+             {
+@@ -137,7 +140,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+                     }
+                 }
+                 frontier = RetainForExpansion(children);
+-                nextCycle = RetainForExpansion(nextCycle);
++                nextCycle = RetainForExpansion(nextCycle, keepChallenger: true);
+                 finals = RetainFinal(finals, out _);
+             }
+             starts = nextCycle;
+@@ -151,6 +154,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+         // Later conditional actions inform ranking. Only the selected stage is presented as advice.
+         var advice = SelectAdvice(best.Path, observed?.Path, required,
+             policy.PotionPolicy == SolverPotionPolicy.RequireAtLeastOne && previouslyUsedPotions == 0);
++        policy.Diagnostics.Info($"CYCLE_PROBE pairs={_probePairs} promoted={_promoted} max={_maxBoundary}");
+         return new(best, advice, depth, _deepest, _expanded, _transitions, finals.Count, _clock.Elapsed);
+     }
+ 
+@@ -368,15 +372,79 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+         return kept.Select(k => k.Node).ToList();
+     }
+ 
+-    internal List<MultiplayerHotCandidate> RetainForExpansion(List<MultiplayerHotCandidate> input)
++    private List<MultiplayerHotCandidate> SelectCycleStarts(List<MultiplayerHotCandidate> starts, int layerLimit,
++        HotExecScratch scratch, CancellationToken token)
+     {
++        int width = _profile.BeamWidth;
++        if (starts.Count <= width) return starts;
++        var challenger = starts[width];
++        starts.RemoveAt(width);
++        // Charge each parent expansion to this cycle and leave enough room to visit the normal beam.
++        const int probeSteps = 3;
++        if (layerLimit - _expanded < width + 2 * probeSteps) return starts;
++        _probePairs++;
++        var incumbent = ProbeNextCycle(starts[^1], probeSteps, scratch, token);
++        var alternative = ProbeNextCycle(challenger, probeSteps, scratch, token);
++        if (incumbent.HasValue && alternative.HasValue && alternative.Value.CompareTo(incumbent.Value) < 0)
++        {
++            starts[^1] = challenger;
++            _promoted++;
++        }
++        return starts;
++    }
++
++    private (bool Dead, double Cost)? ProbeNextCycle(MultiplayerHotCandidate start, int steps,
++        HotExecScratch scratch, CancellationToken token)
++    {
++        var parent = start;
++        (bool Dead, double Cost)? best = null;
++        for (int depth = 0; depth < steps; depth++)
++        {
++            token.ThrowIfCancellationRequested();
++            if (Stopped) return null;
++            _expanded++;
++            MultiplayerHotCandidate? next = null;
++            double nextPrice = double.PositiveInfinity;
++            foreach (var move in MultiplayerHotActions.Enumerate(parent.Branch, policy.PotionStrategy))
++            {
++                if (_clock.ElapsedMilliseconds >= _profile.SoftTimeBudgetMilliseconds || policy.Interaction?.StopRequested == true)
++                    return null;
++                foreach (var node in Expand(parent, move, [], scratch, token))
++                {
++                    if (node.WaitingForPeer) continue;
++                    var value = node.Current;
++                    if (value.Cycle > start.Current.Cycle || value.Won || value.Dead)
++                    {
++                        var observed = (value.Dead, FinalCost(node, value).Cost);
++                        if (!best.HasValue || observed.CompareTo(best.Value) < 0) best = observed;
++                    }
++                    else
++                    {
++                        double price = StageCost(value);
++                        if (price < nextPrice)
++                        {
++                            next = node;
++                            nextPrice = price;
++                        }
++                    }
++                }
++            }
++            if (next == null) break;
++            parent = next;
++        }
++        return best;
++    }
++
++    internal List<MultiplayerHotCandidate> RetainForExpansion(List<MultiplayerHotCandidate> input, bool keepChallenger = false)
++    {
++        if (keepChallenger) _maxBoundary = Math.Max(_maxBoundary, input.Count);
+         if (input.Count <= _profile.BeamWidth) return input;
+         var ranked = input.OrderBy(n => n.Current.Dead).ThenBy(n => StageCost(n.Current)).ThenBy(n => n.Actions).ToArray();
+         var representatives = new List<MultiplayerHotCandidate>();
+         var selected = new HashSet<MultiplayerHotCandidate>(ReferenceEqualityComparer.Instance);
+         void Take(MultiplayerHotCandidate? n)
+         {
+-            if (n != null && selected.Add(n) && representatives.Count < _profile.BeamWidth) representatives.Add(n);
++            if (n != null && representatives.Count < _profile.BeamWidth && selected.Add(n)) representatives.Add(n);
+         }
+         Take(ranked.MinBy(n => (n.Current.HpLost, -n.Current.Hp, -n.Branch.State(_team.LocalIndex).Player.Block)));
+         Take(ranked.MinBy(n => n.Current.EnemyHp));
+@@ -388,7 +456,16 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+         // A draw earns one expansion to try the new hand, never a score bonus.
+         if (representatives.Count < _profile.BeamWidth)
+             Take(ranked.FirstOrDefault(n => n.OpensPlayableDraw));
++        int protectedCount = representatives.Count;
+         foreach (var n in ranked) Take(n);
++        // Carry one alternative to the enemy-cycle boundary. Only an ordinary fill slot is contestable.
++        if (keepChallenger && protectedCount < _profile.BeamWidth)
++        {
++            var incumbent = representatives[^1];
++            var hash = incumbent.Branch.ComputeHash();
++            var alternative = ranked.FirstOrDefault(n => !selected.Contains(n) && n.Branch.ComputeHash() != hash);
++            if (alternative != null) representatives.Add(alternative);
++        }
+         return representatives;
+     }
+ }

@@ -1,0 +1,85 @@
+diff --git a/src/HotSearch/MultiplayerHotSearch.cs b/src/HotSearch/MultiplayerHotSearch.cs
+index db809792..740aad1d 100644
+--- a/src/HotSearch/MultiplayerHotSearch.cs
++++ b/src/HotSearch/MultiplayerHotSearch.cs
+@@ -27,6 +27,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+     private int _expanded;
+     private int _deepest;
+     private int _replayed;
++    private int _fringeProbes;
+ 
+     private bool Stopped => _expanded >= _profile.MaxExpandedNodes ||
+         _clock.ElapsedMilliseconds >= _profile.SoftTimeBudgetMilliseconds || policy.Interaction?.StopRequested == true;
+@@ -136,7 +137,25 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+                         if (_clock.ElapsedMilliseconds >= _profile.SoftTimeBudgetMilliseconds) break;
+                     }
+                 }
+-                frontier = RetainForExpansion(children);
++                frontier = RetainForExpansion(children, out var fringe);
++                if (fringe != null && _expanded < endOfLayer && !Stopped)
++                {
++                    // The ordinary beam will test ending each retained line. Give the best discarded
++                    // line the same real enemy response, charging the parent to this cycle's budget.
++                    var end = new MultiplayerHotAction(HotAction.EndTurn());
++                    if (MultiplayerHotActions.Enumerate(fringe.Branch, policy.PotionStrategy).Contains(end))
++                    {
++                        _expanded++;
++                        _fringeProbes++;
++                        foreach (var settled in Expand(fringe, end, [], scratch, token))
++                        {
++                            if (Eligible(settled, required)) finals.Add(settled);
++                            if (!settled.WaitingForPeer && !settled.Current.Won && !settled.Current.Dead && settled.Current.Cycle > cycle
++                                && settled.Current.Cycle < _advisor.Horizon)
++                                nextCycle.Add(settled);
++                        }
++                    }
++                }
+                 nextCycle = RetainForExpansion(nextCycle);
+                 finals = RetainFinal(finals, out _);
+             }
+@@ -151,6 +170,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+         // Later conditional actions inform ranking. Only the selected stage is presented as advice.
+         var advice = SelectAdvice(best.Path, observed?.Path, required,
+             policy.PotionPolicy == SolverPotionPolicy.RequireAtLeastOne && previouslyUsedPotions == 0);
++        policy.Diagnostics.Debug($"FRONTIER_PROBES {_fringeProbes}");
+         return new(best, advice, depth, _deepest, _expanded, _transitions, finals.Count, _clock.Elapsed);
+     }
+ 
+@@ -369,14 +389,19 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+     }
+ 
+     internal List<MultiplayerHotCandidate> RetainForExpansion(List<MultiplayerHotCandidate> input)
++        => RetainForExpansion(input, out _);
++
++    private List<MultiplayerHotCandidate> RetainForExpansion(List<MultiplayerHotCandidate> input,
++        out MultiplayerHotCandidate? fringe)
+     {
++        fringe = null;
+         if (input.Count <= _profile.BeamWidth) return input;
+         var ranked = input.OrderBy(n => n.Current.Dead).ThenBy(n => StageCost(n.Current)).ThenBy(n => n.Actions).ToArray();
+         var representatives = new List<MultiplayerHotCandidate>();
+         var selected = new HashSet<MultiplayerHotCandidate>(ReferenceEqualityComparer.Instance);
+         void Take(MultiplayerHotCandidate? n)
+         {
+-            if (n != null && selected.Add(n) && representatives.Count < _profile.BeamWidth) representatives.Add(n);
++            if (n != null && representatives.Count < _profile.BeamWidth && selected.Add(n)) representatives.Add(n);
+         }
+         Take(ranked.MinBy(n => (n.Current.HpLost, -n.Current.Hp, -n.Branch.State(_team.LocalIndex).Player.Block)));
+         Take(ranked.MinBy(n => n.Current.EnemyHp));
+@@ -388,7 +413,15 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
+         // A draw earns one expansion to try the new hand, never a score bonus.
+         if (representatives.Count < _profile.BeamWidth)
+             Take(ranked.FirstOrDefault(n => n.OpensPlayableDraw));
+-        foreach (var n in ranked) Take(n);
++        foreach (var n in ranked)
++        {
++            if (representatives.Count == _profile.BeamWidth && !selected.Contains(n))
++            {
++                fringe = n;
++                break;
++            }
++            Take(n);
++        }
+         return representatives;
+     }
+ }

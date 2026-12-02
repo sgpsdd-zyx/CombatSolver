@@ -1,0 +1,23 @@
+--- a/src/HotSearch/MultiplayerHotSearch.cs
++++ b/src/HotSearch/MultiplayerHotSearch.cs
+@@ -382,6 +382,9 @@
+         // Charge each parent expansion to this cycle and leave enough room to visit the normal beam.
+         const int probeSteps = 3;
+         if (layerLimit - _expanded < width + 2 * probeSteps) return starts;
++        // Past the first enemy cycle, siblings of the same opening give identical immediate advice.
++        if (ReferenceEquals(AtDepth(starts[^1], 1)?.Path, AtDepth(challenger, 1)?.Path)
++            || starts[^1].Branch.ComputeHash() == challenger.Branch.ComputeHash()) return starts;
+         _probePairs++;
+         var incumbent = ProbeNextCycle(starts[^1], probeSteps, scratch, token);
+         var alternative = ProbeNextCycle(challenger, probeSteps, scratch, token);
+@@ -461,9 +464,7 @@
+         // Carry one alternative to the enemy-cycle boundary. Only an ordinary fill slot is contestable.
+         if (keepChallenger && protectedCount < _profile.BeamWidth)
+         {
+-            var incumbent = representatives[^1];
+-            var hash = incumbent.Branch.ComputeHash();
+-            var alternative = ranked.FirstOrDefault(n => !selected.Contains(n) && n.Branch.ComputeHash() != hash);
++            var alternative = ranked.FirstOrDefault(n => !selected.Contains(n));
+             if (alternative != null) representatives.Add(alternative);
+         }
+         return representatives;

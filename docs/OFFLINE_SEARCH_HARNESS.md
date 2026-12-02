@@ -8,6 +8,8 @@
 
 `--bench-hot-team <角色ID> starter|group|hopper|mercenary` 输出原生双人局面的双方余血、回合数与清场或伤亡边界。每局独立启动宿主，可用 `OFFLINE_HARNESS_COMBATSOLVER_DLL` 指向对照 DLL。[角色、固定输入与用法](archive/strategy/multiplayer-class-ranking-20261202/README.md)
 
+中段混合牌组使用 `mixed-mercenary`、`mixed-group`、`mixed-rats` 或 `mixed-nibbits`，压力观察使用 `mixed-berserker`。命令末尾可加 `wide` 将固定预算从束宽 12／1,200 节点切换至束宽 96／6,000 节点。两档限时均为每次请求 12 秒。[六职业牌组与独立队友的试验记录](archive/strategy/multiplayer-rollout-20261202/README.md)
+
 ## 1. 构建与位置
 
 ```powershell

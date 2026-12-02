@@ -4,6 +4,8 @@
 
 ## 多人六职业长线对照
 
+混合牌组可用 `--bench-hot-team <角色ID> mixed-mercenary|mixed-group|mixed-rats|mixed-nibbits|mixed-berserker [wide]`。前四种用于常规比较，最后一种单列压力观察。每名成员各自行动，按对应牌组自然洗牌。记录每次请求的展开数、时间和终止原因，终局分别记录两名成员的生命。[短推演成对结果与复跑方法](archive/strategy/multiplayer-rollout-20261202/README.md)
+
 `--bench-hot-team <角色ID> starter|group|hopper|mercenary` 使用双人原生牌组与自然洗牌，每回合从队友行动后的战场重算本机建议。胜负、两人余血和回合数按职业分别比较。[24 个局面的结果与边界](archive/strategy/multiplayer-class-ranking-20261202/README.md)
 
 ## 1.0.9 多人保护队友与抽牌铺垫

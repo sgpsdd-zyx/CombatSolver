@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -28,7 +29,7 @@ internal sealed record HarnessScenario(
 internal static class OfflineCombat
 {
     public static async Task EnterCombatRoomAsync(HarnessScenario scenario, CharacterModel? teammate = null,
-        IReadOnlyList<string>? localRewardCards = null)
+        IReadOnlyList<string>? localRewardCards = null, IReadOnlyList<string>? peerRewardCards = null)
     {
         CharacterModel character = ResolveUnique(ModelDb.AllCharacters, scenario.CharacterId, "角色");
         EncounterModel encounter = ResolveUnique(
@@ -53,15 +54,21 @@ internal static class OfflineCombat
         HarnessLog.Trace("set_up_new_singleplayer");
         await RunManager.Instance.FinalizeStartingRelics();
         HarnessLog.Trace("finalize_starting_relics");
-        if (localRewardCards is { Count: > 0 })
+        async Task AddRewards(ulong seat, IReadOnlyList<string>? cards)
         {
-            var owner = runState.Players.Single(player => player.NetId == 1uL);
-            foreach (string entry in localRewardCards)
+            if (cards is not { Count: > 0 }) return;
+            var owner = runState.Players.Single(player => player.NetId == seat);
+            foreach (string reward in cards)
             {
-                var definition = ResolveUnique(ModelDb.AllCards, entry, "奖励牌");
-                await CardPileCmd.Add(runState.CreateCard(definition, owner), PileType.Deck);
+                bool upgraded = reward.EndsWith('+');
+                var definition = ResolveUnique(ModelDb.AllCards, upgraded ? reward[..^1] : reward, "奖励牌");
+                var card = runState.CreateCard(definition, owner);
+                if (upgraded) CardCmd.Upgrade(card, CardPreviewStyle.None);
+                await CardPileCmd.Add(card, PileType.Deck);
             }
         }
+        await AddRewards(1, localRewardCards);
+        await AddRewards(2, peerRewardCards);
         RunManager.Instance.Launch();
         HarnessLog.Trace("launch");
         await RunManager.Instance.EnterAct(0, doTransition: false);
