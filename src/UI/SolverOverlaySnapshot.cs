@@ -438,7 +438,7 @@ internal sealed record SolverOverlaySnapshot(
             .Select(item =>
             {
                 result.KillsAfterAction.TryGetValue(item.Index, out IReadOnlyList<string>? kills);
-                return CaptureAction(item.Action, kills ?? []);
+                return CaptureAction(item.Action, kills ?? [], isMultiplayerAdvice: result.IsMultiplayerAdvice);
             })
             .ToArray();
         int endTurnIndex = -1;
@@ -476,7 +476,8 @@ internal sealed record SolverOverlaySnapshot(
     internal static SolverOverlayActionSnapshot CaptureAction(
         PlanAction action,
         IReadOnlyList<string> kills,
-        bool isDirectEndTurn = false)
+        bool isDirectEndTurn = false,
+        bool isMultiplayerAdvice = false)
     {
         SolverOverlayActionSnapshot snapshot = new(
             action.ActionTitle,
@@ -495,7 +496,7 @@ internal sealed record SolverOverlaySnapshot(
                         new SolverCardTextIdentity(card.CardId, card.UpgradeLevel, card.Title)).ToArray()).ToArray(),
                 action.RelicEffects?.Select(effect => new SolverRelicTextIdentity(effect.RelicId, effect.RelicTitle, effect.Summary,
                     effect.OwnerPlayerNumber, effect.OwnerIsLocal)).ToArray() ?? [])
-                { CardEnchantmentId = action.CardEnchantmentId })
+                { CardEnchantmentId = action.CardEnchantmentId, ShowSpiralTitle = isMultiplayerAdvice && action.CardEnchantmentId == "SPIRAL" })
         {
             // Physical hand occurrence is deployment metadata, not visible action
             // identity. Stable combat IDs remain mandatory grouping boundaries.

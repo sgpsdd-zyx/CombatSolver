@@ -4,6 +4,8 @@
 
 按版本倒序列出已有玩家更新日志，包括历史草案。是否正式发布以对应 Git 标签和发布记录为准；未发布改动见 [开发笔记](../DEVELOPMENT_NOTES.md)。发布 ZIP 存放在仓库根目录的 `releases/`，此处只保存文档。
 
+**多人 fork 1.0.10 本地定版，待发布。** 多人建议显示涡旋附魔及重放次数。[中英更新说明](1.0.10-RELEASE_NOTES.md)
+
 **[多人 fork 1.0.9 已发布](https://github.com/sgpsdd-zyx/CombatSolver/releases/tag/v1.0.9)**，改进保护队友与抽牌斩杀的选路。见[中英更新说明](1.0.9-RELEASE_NOTES.md)和[发布凭证](1.0.9-PUBLISH.md)。
 
 **[多人 fork 1.0.8 已发布](https://github.com/sgpsdd-zyx/CombatSolver/releases/tag/v1.0.8)**，改善多人在立即进攻和先打能力牌之间的取舍。见[中英更新说明](1.0.8-RELEASE_NOTES.md)和[发布凭证](1.0.8-PUBLISH.md)。

@@ -25,14 +25,14 @@ namespace OfflineSearchHarness;
 
 internal static partial class HotTeamChecks
 {
-    public static int Run(bool supportOnly = false, bool powersOnly = false, bool resourcesOnly = false, bool longTermOnly = false, string? tactic = null)
+    public static int Run(bool supportOnly = false, bool powersOnly = false, bool resourcesOnly = false, bool longTermOnly = false, string? tactic = null, bool spiralOnly = false)
     {
         var loop = new MainLoopContext();
         var workspace = Path.Combine(Directory.GetCurrentDirectory(), ".local", "offline-harness", "hot-team");
         GameBootstrap.EnsureBootstrapped(loop, new HarnessOptions { WorkspaceDirectory = workspace, OutputDirectory = workspace });
         try
         {
-            bool ironclads = longTermOnly || tactic != null;
+            bool ironclads = longTermOnly || tactic != null || spiralOnly;
             var scenario = ironclads
                 ? new HarnessScenario("IRONCLAD", "FUZZY_WURM_CRAWLER_WEAK", "LONGVIEW106", 0, 0)
                 : new HarnessScenario("FOOL", "FUZZY_WURM_CRAWLER_WEAK", "TEAMHOT106", 0, 0);
@@ -41,6 +41,11 @@ internal static partial class HotTeamChecks
                 TimeSpan.FromSeconds(30), "enter two-player combat");
             var combat = OfflineCombat.WaitForPlayableCombat(loop);
             Player local = LocalContext.GetMe(combat)!;
+            if (spiralOnly)
+            {
+                VerifySpiralDefend(combat, local, loop);
+                return 0;
+            }
             if (tactic != null)
             {
                 VerifyTactic(tactic, combat, local, loop);

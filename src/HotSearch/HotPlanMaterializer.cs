@@ -760,7 +760,8 @@ internal static class HotPlanMaterializer
                     Choice: primaryChoice,
                     NestedChoices: nestedChoices?.ToArray(),
                     TurnStartChoices: turnStartChoices?.ToArray(),
-                    ReplayCount: card.BaseReplayCount + card.ExtraReplayThisTurn,
+                    ReplayCount: teamReplay == null ? card.BaseReplayCount + card.ExtraReplayThisTurn
+                        : HotCombatEngine.GetEnchantedReplayCount(in card, rules),
                     CardStateKey: stateKey,
                     CardStateOccurrence: stateOccurrence,
                     CardUpgradeLevel: card.UpgradeLevel,

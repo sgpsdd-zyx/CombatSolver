@@ -1,5 +1,6 @@
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Enchantments;
 
 namespace CombatSolver;
 
@@ -15,12 +16,14 @@ internal sealed record SolverActionTextIdentity(
 {
     public string CardEnchantmentId { get; init; } = "";
 
+    public bool ShowSpiralTitle { get; init; }
+
     public bool HasSameIdentity(SolverActionTextIdentity? other)
     {
         if (other == null || CardId != other.CardId || Upgrade != other.Upgrade
             || PotionId != other.PotionId || EndTurn != other.EndTurn
             || DirectEndTurn != other.DirectEndTurn || CardEnchantmentId != other.CardEnchantmentId
-            || Choices.Count != other.Choices.Count || !Relics.SequenceEqual(other.Relics))
+            || ShowSpiralTitle != other.ShowSpiralTitle || Choices.Count != other.Choices.Count || !Relics.SequenceEqual(other.Relics))
             return false;
         for (int index = 0; index < Choices.Count; index++)
             if (!Choices[index].SequenceEqual(other.Choices[index])) return false;
@@ -36,7 +39,9 @@ internal sealed record SolverActionTextIdentity(
         string? choices = identity.Choices.Count == 0 ? null : string.Join(" / ", identity.Choices.Select(choice =>
             choice.Count == 0 ? SolverText.Get("不选") : SolverText.Format($"选 {string.Join("、", choice.Select(card => SolverUiModelNames.Card(card.Id, card.Upgrade, card.OriginalTitle)))}")));
         if (identity.CardEnchantmentId == "INKY")
-            title += $"（{ModelDb.Enchantment<MegaCrit.Sts2.Core.Models.Enchantments.Inky>().Title.GetFormattedText()}）";
+            title += $"（{ModelDb.Enchantment<Inky>().Title.GetFormattedText()}）";
+        else if (identity.ShowSpiralTitle)
+            title += $"（{ModelDb.Enchantment<Spiral>().Title.GetFormattedText()}）";
         string[] relics = identity.Relics.Select(RelicLabel).ToArray();
         string tooltip = (identity.EndTurn ? SolverText.Get("结束回合") : title)
             + (identity.PotionId.Length > 0 || snapshot.VisualKind == SolverOverlayActionVisualKind.Potion ? SolverText.Get("（药水）") : "")

@@ -2,6 +2,10 @@
 
 多人离线入口为 `OfflineSearchHarness --verify-hot-team`。双人原生局面覆盖箭矢归属、群攻、队友额外回合、跨角色用药及本机选路。1.0.7 合并时的执行结果见[合并与验证记录](archive/strategy/upstream-106-preflight-20261201.md)。
 
+## 多人涡旋防御
+
+`--verify-hot-team-spiral` 在游戏程序集的双铁甲局面中将同名普通防御和涡旋防御放入手牌。剩 1 能量、即将受到 9 点伤害时，多人搜索选择涡旋防御。另用 2 能量逐张核对计划匹配的原牌实例、模拟与原生格挡增量（10 和 5），以及面板的附魔标题、提示与重放次数（1 和 0）。面板验证覆盖结构化快照。
+
 ## 多人六职业长线对照
 
 混合牌组可用 `--bench-hot-team <角色ID> mixed-mercenary|mixed-group|mixed-rats|mixed-nibbits|mixed-berserker [wide]`。前四种用于常规比较，最后一种单列压力观察。每名成员各自行动，按对应牌组自然洗牌。记录每次请求的展开数、时间和终止原因，终局分别记录两名成员的生命。[短推演成对结果与复跑方法](archive/strategy/multiplayer-rollout-20261202/README.md)
