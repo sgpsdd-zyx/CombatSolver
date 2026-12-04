@@ -1,6 +1,6 @@
 # CombatSolver 架构与职责地图
 
-多人手动请求由 Runtime 捕获全队状态。C# HotKernel 的 `HotTeamRoot` 和 `HotTeamBranch` 分别持有各成员冻结视图及分支状态；`MultiplayerHotSearch` 负责本机的候选、阶段贡献、预算和保路。跨玩家卡牌、能力与金币监听由同一分支维护施加者、接收者和存活状态，敌方格挡使用捕获时的遭遇人数倍率。单人继续使用官方后端和策略。参见[多人指南](multiplayer-advisor.md)。
+多人手动请求由 Runtime 捕获全队状态。C# HotKernel 的 `HotTeamRoot` 和 `HotTeamBranch` 分别持有各成员冻结视图及分支状态；`MultiplayerHotSearch` 负责本机的候选、阶段贡献、预算和保路。跨玩家卡牌、能力与金币监听由同一分支维护施加者、接收者和存活状态，敌方格挡使用捕获时的遭遇人数倍率。全队群攻复用 HotKernel 的伤害结算、受击钩子与死亡处理，在各阶段遍历每位接收者。`MultiplayerSearchPolicy.DefaultPotionCost` 统一多人设置面板和搜索的默认估价，`MultiplayerHotSearch.PotionSpend` 将自定义阈值与生成来源应用到候选和回放。单人继续使用官方后端和策略。参见[多人指南](multiplayer-advisor.md)。
 
 本文只维护当前所有权、依赖边界和源码入口。实现过程、固定根结果和历史性能数字见 [历史资料](archive/README.md)，协作与工作原则见 [AGENTS.md](../AGENTS.md)。
 

@@ -2,6 +2,7 @@
 
 [返回归档](../README.md)。以下文件保持各自的源码基线、失败和未验证项；归档不表示已修复。
 
+- [官方 1.0.8 合并与多人 fork 1.0.11 验证](upstream-108-merge-20261204.md)
 - [1.0.9 多人短推演与中段混合牌组对照](multiplayer-rollout-20261202/README.md)
 - [1.0.9 多人长线排序的六职业对照](multiplayer-class-ranking-20261202/README.md)
 - [本 fork 截至 0.48.1 的策略索引](multiplayer-index-through-0481.md)

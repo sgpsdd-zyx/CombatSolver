@@ -1,6 +1,6 @@
 # OfflineSearchHarness 离线搜索与校验宿主
 
-多人分支增加 `--verify-hot-team`。该入口在游戏程序集上建立双玩家战斗，比较冻结根、成员状态和托管搜索结果；不连接联机服务。`--verify-hot-team-block` 对照跨玩家格挡，`--verify-hot-team-powers` 验证跨玩家能力后续效果，`--verify-hot-team-resources` 验证死亡与复活后的金币监听，`--multiplayer-strategy-contracts` 验证三周期账本与战损成本。`--verify-hot-team-long-term` 固定搜索预算比较立即斩杀与延迟收益，并通过游戏原生出牌回放一条穿过阶段截止的胜利路线。依赖旧影子模拟器的窗口评审与实验命令在 [v0.51.7 的宿主](https://github.com/sgpsdd-zyx/CombatSolver/tree/v0.51.7/tools/search/OfflineSearchHarness) 中复跑，需使用对应版游戏。
+多人分支增加 `--verify-hot-team`。该入口在游戏程序集上建立双玩家战斗，比较冻结根、成员状态和托管搜索结果；不连接联机服务。`--verify-hot-team-block` 对照跨玩家格挡，`--verify-hot-team-powers` 验证跨玩家能力后续效果，`--verify-hot-team-resources` 验证死亡与复活后的金币监听，`--verify-hot-team-potion-costs` 对照多人药水默认代价、自定义阈值和战斗生成瓶，`--multiplayer-strategy-contracts` 验证三周期账本与战损成本。`--verify-hot-team-long-term` 固定搜索预算比较立即斩杀与延迟收益，并通过游戏原生出牌回放一条穿过阶段截止的胜利路线。依赖旧影子模拟器的窗口评审与实验命令在 [v0.51.7 的宿主](https://github.com/sgpsdd-zyx/CombatSolver/tree/v0.51.7/tools/search/OfflineSearchHarness) 中复跑，需使用对应版游戏。
 
 `--verify-hot-team-tactics` 接受一个局面名。用 `guard` 和 `covered` 对照是否需要保护队友，用 `draw` 和 `unaffordable` 对照抽牌后能否当回合打出斩杀。四种局面都通过游戏程序集回放所选牌序，并核对双方终局生命。[条件与结果](TEST_MATRIX.md)
 
@@ -60,6 +60,8 @@ dotnet build tools\search\OfflineSearchHarness\OfflineSearchHarness.csproj -c Re
 - **`--bench-player-corpus <manifest.json>`**：玩家击败求解器真实语料批量评测：
   - `--split all|dev|holdout`、`--tier`、`--slice`、`--limit`、`--deploy`、`--no-rollout`、`--dump-outcomes <path>`
 - **`--compare-outcomes <base.json> <cand.json> [--out PATH] [--check-exact] [--gate]`**：成对对比两次评测的经济价值 `V`、胜率、战损、中位/`p90` 延迟与重算变化。
+
+离线求解问题包或玩家语料时，可以设置 `OFFLINE_HARNESS_TRACE_SEARCH_MEMBERS=1` 输出各搜索成员的束宽、停止原因、节点数、当前最佳路线净值与进程累计峰值 RSS。该设置保留命令行指定的 DOP。
 
 ## 5. 单根即时求解（无子命令前缀）
 

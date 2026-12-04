@@ -25,7 +25,7 @@ namespace OfflineSearchHarness;
 
 internal static partial class HotTeamChecks
 {
-    public static int Run(bool supportOnly = false, bool powersOnly = false, bool resourcesOnly = false, bool longTermOnly = false, string? tactic = null, bool spiralOnly = false)
+    public static int Run(bool supportOnly = false, bool powersOnly = false, bool resourcesOnly = false, bool longTermOnly = false, string? tactic = null, bool spiralOnly = false, bool potionCostsOnly = false)
     {
         var loop = new MainLoopContext();
         var workspace = Path.Combine(Directory.GetCurrentDirectory(), ".local", "offline-harness", "hot-team");
@@ -41,6 +41,11 @@ internal static partial class HotTeamChecks
                 TimeSpan.FromSeconds(30), "enter two-player combat");
             var combat = OfflineCombat.WaitForPlayableCombat(loop);
             Player local = LocalContext.GetMe(combat)!;
+            if (potionCostsOnly)
+            {
+                VerifyTeamPotionCosts(combat, local, loop);
+                return 0;
+            }
             if (spiralOnly)
             {
                 VerifySpiralDefend(combat, local, loop);
@@ -59,6 +64,7 @@ internal static partial class HotTeamChecks
             if (resourcesOnly)
             {
                 VerifyMemberResources(combat, local, loop);
+                VerifyPetDamage(combat, local, loop);
                 Console.WriteLine("PASS --verify-hot-team-resources native gold, max HP and healing across teammate death and revival");
                 return 0;
             }
@@ -523,6 +529,50 @@ internal static partial class HotTeamChecks
         await card.OnPlayWrapper(new ThrowingPlayerChoiceContext(), target, false,
             new ResourceInfo { EnergySpent = energy, EnergyValue = energy, StarsSpent = stars, StarValue = stars },
             skipCardPileVisuals: true);
+    }
+
+    private static void VerifyPetDamage(CombatState combat, Player local, MainLoopContext loop)
+    {
+        Player peer = combat.Players.Single(player => player != local);
+        var choice = new ThrowingPlayerChoiceContext();
+        loop.RunUntilCompleted(OstyCmd.Summon(choice, peer, 3, null), TimeSpan.FromSeconds(5), "summon teammate pet");
+        var team = HotRootBuilder.BuildTeamFromLive(combat, local).Fork();
+        var enemy = combat.Enemies.Single();
+        int damage = peer.Osty!.CurrentHp + peer.Creature.Block + 1;
+        int peerHp = peer.Creature.CurrentHp;
+        var hits = new int[combat.Players.Count];
+        bool blocked = false;
+        int damagedHits = 0;
+        team.DealMonsterHit(new HotExecScratch(), 3, damage, hits, ref blocked, ref damagedHits);
+        loop.RunUntilCompleted(CreatureCmd.Damage(choice, combat.Players.Select(player => player.Creature),
+            damage, ValueProp.Move, enemy), TimeSpan.FromSeconds(5), "native party hit through teammate pet");
+        Check(!peer.IsOstyAlive && peer.Creature.CurrentHp == peerHp - 1, "pet dies, excess damage reaches its owner");
+        CompareSeats(team, HotRootBuilder.BuildTeamFromLive(combat, local).Fork(), "teammate pet death after party damage");
+        Console.WriteLine("PASS multiplayer party damage, redirected pet death and owner HP");
+    }
+
+    private static void VerifyTeamPotionCosts(CombatState combat, Player local, MainLoopContext loop)
+    {
+        foreach (var item in local.PotionSlots.ToArray()) item?.Discard();
+        var ambergris = ModelDb.Potion<Ambergris>().ToMutable();
+        var brew = ModelDb.Potion<EntropicBrew>().ToMutable();
+        foreach (var bottle in new[] { ambergris, brew })
+            loop.RunUntilCompleted(PotionCmd.TryToProcure(bottle, local), TimeSpan.FromSeconds(5), "add root potion");
+        var root = HotRootBuilder.BuildTeamFromLive(combat, local);
+        var member = root.Members[root.LocalIndex].Combat;
+        var state = member.RootState;
+        int amberSlot = local.PotionSlots.ToList().IndexOf(ambergris);
+        int brewSlot = local.PotionSlots.ToList().IndexOf(brew);
+        Check(amberSlot >= 0 && brewSlot >= 0, "both test bottles in inventory");
+        var thresholds = PotionHpThresholds.Default;
+        Check(MultiplayerHotSearch.PotionSpend(in state, amberSlot, member.Rules, 80, thresholds) == 32
+            && MultiplayerHotSearch.PotionSpend(in state, brewSlot, member.Rules, 80, thresholds) == 9,
+            "multiplayer root bottle costs");
+        thresholds = thresholds.WithOverride(brew.Id.Entry, 17);
+        Check(MultiplayerHotSearch.PotionSpend(in state, brewSlot, member.Rules, 80, thresholds) == 17, "root override");
+        state.CombatGeneratedPotionMask |= (ushort)(1 << brewSlot);
+        Check(MultiplayerHotSearch.PotionSpend(in state, brewSlot, member.Rules, 80, thresholds) == 0, "generated in combat");
+        Console.WriteLine("PASS --verify-hot-team-potion-costs Ambergris 32, Entropic Brew 9, override 17, generated 0");
     }
 
     private static void Check(bool condition, string label)

@@ -1,6 +1,6 @@
 # 多人军师
 
-本分支源码已合入官方 **1.0.6**（`b3398d8e`），适配游戏 **0.114.0 Beta** 与 **RitsuLib 0.6.16+**。多人计算在托管战斗内核中冻结每位玩家的状态，队友的主动操作由本人决定。下载和公开状态见[版本索引](releases/README.md)，托管内核的原生对照见[1.0.7 合并记录](archive/strategy/upstream-106-preflight-20261201.md)，长线选路见[1.0.8 回放](archive/testing/multiplayer-108-20261201.md)，保护队友与抽牌斩杀见[1.0.9 回放](archive/testing/multiplayer-109-20261201.md)。
+本分支源码已合入官方 **1.0.8**（`23d70f92`），适配游戏 **0.114.0 Beta** 与 **RitsuLib 0.6.16+**。多人计算在托管战斗内核中冻结每位玩家的状态，队友的主动操作由本人决定。下载和公开状态见[版本索引](releases/README.md)，托管内核的原生对照见[1.0.7 合并记录](archive/strategy/upstream-106-preflight-20261201.md)，长线选路见[1.0.8 回放](archive/testing/multiplayer-108-20261201.md)，保护队友与抽牌斩杀见[1.0.9 回放](archive/testing/multiplayer-109-20261201.md)。
 
 多人使用三敌方周期的本机贡献目标、伤害/代价前沿与最长十四周期的条件续行。无来源实际伤害按阶段人数折算参与选路，个人贡献仍按真实归属。阶段目标的[实施依据](archive/strategy/multiplayer-cooperative-planning-20260922/implementation.md)与[伤害归属实验](archive/strategy/multiplayer-shared-damage-20260923/implementation.md)保留原始版本和结论范围。
 
@@ -24,7 +24,7 @@
 
 ## 推演假设与取舍
 
-普通多人请求最多使用当前搜索设置两倍的时间与节点，显式固定预算或指定时限沿用原值。上限为十四个敌方行动周期，实际搜索深度取决于可用预算。额外玩家回合不消耗敌方周期。
+普通多人请求最多使用当前搜索设置两倍的时间与节点，默认设置为 300 秒时，普通请求的上限为 600 秒。显式固定预算或指定时限沿用原值。上限为十四个敌方行动周期，实际搜索深度取决于可用预算。额外玩家回合不消耗敌方周期。
 
 面板区分返回路线深度、实际搜索曾到达的周期、十四周期上限与本次比较周期，详情显示有效预算。预算不足时可以提前返回，未完成首周期明确提示缺少受击评估。搜索到更深的条件世界线不表示返回路线具备该深度的安全保证。
 
@@ -80,4 +80,4 @@
 
 ## 验证与历史
 
-本轮基线和实际执行的原生场景见[1.0.6 合并记录](archive/strategy/upstream-106-preflight-20261201.md)与[测试入口](TEST_MATRIX.md)。旧版双愚者的首因和复现保存在[0.51.7 箭矢记录](archive/issues/multiplayer-arrows-20261114.md)。更早的阶段政策和验证见[历史说明](archive/multiplayer/advisor-history-through-0481.md)。
+本轮基线及验证范围见[官方 1.0.8 合并记录](archive/strategy/upstream-108-merge-20261204.md)与[测试入口](TEST_MATRIX.md)。旧版双愚者的首因和复现保存在[0.51.7 箭矢记录](archive/issues/multiplayer-arrows-20261114.md)。更早的阶段政策和验证见[历史说明](archive/multiplayer/advisor-history-through-0481.md)。

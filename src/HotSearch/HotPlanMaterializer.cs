@@ -40,7 +40,8 @@ internal readonly record struct HotMaterializeMetrics(
     int PotionHpSaved,
     int PotionHpRequired,
     int PotionBranchesRejected,
-    bool WasLosslesslyExhausted = false);
+    bool WasLosslesslyExhausted = false,
+    SearchStopReason StopReason = SearchStopReason.None);
 
 /// <summary>
 /// Replays ONLY the single winning <see cref="HotAction"/> trace from the root <see cref="CombatHotState"/>
@@ -51,6 +52,8 @@ internal readonly record struct HotMaterializeMetrics(
 /// </summary>
 internal static class HotPlanMaterializer
 {
+    internal const string RequiresSurfaceContextId = "RequiresSurface";
+
     public static SolverResult Materialize(
         CombatRootSnapshot root,
         SolverDisplayNames displayNames,
@@ -177,9 +180,9 @@ internal static class HotPlanMaterializer
                 turnPeakBlock = blockBeforeAction;
 
             ulong aliveMaskBefore = CaptureAliveEnemySlotMask(in state);
-            int enemyCountBefore = SnapshotAliveEnemyHp(in state, enemyHpBeforeStep);
+            int enemyCountBefore = SnapshotAliveEnemyHp(in state, enemyHpBeforeStep, hotPolicy.WaterfallGiantDefId);
             int[] potionSlotsBefore = SnapshotPotionSlots(in state);
-            ushort generatedPotionMaskBefore = state.CombatGeneratedPotionMask;
+            ushort generatedBefore = state.CombatGeneratedPotionMask;
 
             // Depth-0 TurnSetup edge: materialize TurnSetupChoices + post-setup Play-phase ContinuationStamp,
             // and do NOT emit a regular Turn-1 PlanAction.
@@ -204,7 +207,7 @@ internal static class HotPlanMaterializer
                 if (!setupRes.Executed)
                     throw new InvalidOperationException($"HotPlanMaterializer TurnSetup replay failed at step {stepIdx} ({hotAction}).");
 
-                turnEnemyHpLostAccum += AccumulateRealEnemyHpLoss(enemyHpBeforeStep, enemyCountBefore, in state);
+                turnEnemyHpLostAccum += AccumulateRealEnemyHpLoss(enemyHpBeforeStep, enemyCountBefore, in state, hotPolicy.WaterfallGiantDefId);
 
                 if (state.ShuffleEventCount != lastShuffleEvents)
                 {
@@ -217,16 +220,13 @@ internal static class HotPlanMaterializer
 
                 RecordAutomaticPotionUses(
                     potionSlotsBefore,
-                    generatedPotionMaskBefore,
                     in state,
                     explicitSlot: -1,
                     rules,
-                    rootPotionCosts,
-                    in hotPolicy,
                     actionTurn,
                     potionUses,
                     potionCountByTurn,
-                    potionCostByTurn);
+                    teamReplay == null ? null : rootPotionCosts, generatedBefore, potionCostByTurn);
 
                 bool setupVictory = state.TerminalOutcome == HotCombatOutcome.Victory
                     && (state.Player.Flags & HotCreatureFlags.Alive) != 0
@@ -263,23 +263,22 @@ internal static class HotPlanMaterializer
                 continue;
             }
 
-            // Annotate action metadata & choices BEFORE executing the action on the replay state
+            // Annotate action metadata & choices before executing the action on the replay state.
             PlanAction planAction = BuildPlanAction(
                 in state,
                 cold,
                 rules,
                 displayNames,
                 rootEnemiesByCombatId,
-                rootPotionCosts,
-                in hotPolicy,
                 hotAction,
                 choices,
                 actionTurn,
-                out short explicitPotionCost, teamReplay, recipient);
+                teamReplay, recipient);
 
             if (usedEyes != null)
                 for (int seat = 0; seat < usedEyes.Length; seat++) usedEyes[seat] = EyeUsed(seat);
-            // Execute step on replay state
+            // Replay prices use the same before/after inventory as search.
+            CombatHotState beforePotion = hotAction.Kind == HotActionKind.UsePotion ? state : default;
             HotStepResult res = teamReplay == null ? HotCombatEngine.Step(ref state, ref cold, rules, scratch, hotAction, choices)
                 : new MultiplayerHotAction(hotAction, recipient).Execute(teamReplay, scratch, choices);
             if (teamReplay != null && res.NeedsChoice != (stepIdx == actions.Length - 1 &&
@@ -288,7 +287,7 @@ internal static class HotPlanMaterializer
             if (!res.Executed)
                 throw new InvalidOperationException($"HotPlanMaterializer replay failed at step {stepIdx} ({hotAction}).");
 
-            turnEnemyHpLostAccum += AccumulateRealEnemyHpLoss(enemyHpBeforeStep, enemyCountBefore, in state);
+            turnEnemyHpLostAccum += AccumulateRealEnemyHpLoss(enemyHpBeforeStep, enemyCountBefore, in state, hotPolicy.WaterfallGiantDefId);
 
             if (state.ShuffleEventCount != lastShuffleEvents)
             {
@@ -302,6 +301,10 @@ internal static class HotPlanMaterializer
             // Record explicit or automatic potion uses
             if (hotAction.Kind == HotActionKind.UsePotion)
             {
+                int slot = hotAction.SlotOrHandIdx;
+                int explicitPotionCost = teamReplay == null
+                    ? HotPotionPolicy.ComputePotionSpendHp(in beforePotion, in state, slot, rules, rootPotionCosts, in hotPolicy)
+                    : MultiplayerHotSearch.PotionSpend(in beforePotion, slot, rules, root.InitialPlayerMaxHp, policy.PotionStrategy.Thresholds);
                 potionUses.Add(new PredictedPotionUse(
                     hotAction.SlotOrHandIdx,
                     planAction.PotionId,
@@ -313,16 +316,13 @@ internal static class HotPlanMaterializer
 
             RecordAutomaticPotionUses(
                 potionSlotsBefore,
-                generatedPotionMaskBefore,
                 in state,
                 hotAction.Kind == HotActionKind.UsePotion ? hotAction.SlotOrHandIdx : -1,
                 rules,
-                rootPotionCosts,
-                in hotPolicy,
                 actionTurn,
                 potionUses,
                 potionCountByTurn,
-                potionCostByTurn);
+                teamReplay == null ? null : rootPotionCosts, generatedBefore, potionCostByTurn);
 
             // Record enemy kills caused by this action (keyed by planActions index, NOT raw stepIdx!; exclude escaped enemies!)
             ulong aliveMaskAfter = CaptureAliveEnemySlotMask(in state);
@@ -491,6 +491,7 @@ internal static class HotPlanMaterializer
             DeathSaveUseCount = finalSummary.DeathSaveUseCount,
             ProjectedDeathSaveUseCount = finalSummary.DeathSaveUseCount,
             GrowthHpCredit = finalSummary.GrowthHpCredit,
+            PotionInventoryCreditHp = finalSummary.PotionInventoryCreditHp,
             GrowthRewards = realizedGrowth,
             RelicCounters = realizedRelicCounters,
             ForfeitsEncounterGold = finalSummary.ForfeitsGold,
@@ -518,6 +519,10 @@ internal static class HotPlanMaterializer
                 CombatEndedTurn = combatEndedTurn,
             },
             ComparisonRootState = root.ContinuationStamp.StateText,
+            ExactTerminalRouteKey = finalSummary.Outcome != HotCombatOutcome.Ongoing && winningKey.HasCentiPrecision
+                ? winningKey
+                : null,
+            StopReason = metrics.StopReason,
             TotalSearchElapsed = metrics.TotalSearchElapsed,
             TotalWorkerAllocatedBytes = metrics.TotalWorkerAllocatedBytes,
             TotalGen0Collections = metrics.Gen0Collections,
@@ -617,15 +622,11 @@ internal static class HotPlanMaterializer
         HotRules rules,
         SolverDisplayNames displayNames,
         Dictionary<uint, Creature> rootEnemiesByCombatId,
-        short[] rootPotionCosts,
-        in HotSearchPolicy hotPolicy,
         HotAction action,
         ReadOnlySpan<HotChoiceSelection> choices,
         int turn,
-        out short explicitPotionCost, HotTeamBranch? teamReplay = null, int? recipient = null)
+        HotTeamBranch? teamReplay = null, int? recipient = null)
     {
-        explicitPotionCost = 0;
-
         int targetIndex = -1;
         uint? targetCombatId = null;
         string targetName = string.Empty;
@@ -702,13 +703,6 @@ internal static class HotPlanMaterializer
                 ushort pDefId = slot >= 0 && slot < stateBefore.PotionSlotCount ? stateBefore.Potions[slot] : (ushort)0;
                 string potionId = pDefId > 0 && pDefId < rules.Potions.Length ? rules.Potions[pDefId].Entry : string.Empty;
                 string potionTitle = string.IsNullOrEmpty(potionId) ? string.Empty : displayNames.Potion(potionId);
-                explicitPotionCost = ResolvePotionSlotCost(
-                    slot,
-                    pDefId,
-                    stateBefore.CombatGeneratedPotionMask,
-                    rootPotionCosts,
-                    rules,
-                    in hotPolicy);
 
                 return new PlanAction(
                     Kind: PlanActionKind.UsePotion,
@@ -833,19 +827,25 @@ internal static class HotPlanMaterializer
             CombatHotState probeState = stateBefore;
             HotColdSidecar? probeCold = coldBefore;
             if (teamReplay == null)
-                _ = HotCombatEngine.Step(ref probeState, ref probeCold, rules, probeScratch, action, choices[..cIdx]);
+            {
+                HotStepResult probe = HotCombatEngine.Step(ref probeState, ref probeCold, rules, probeScratch, action, choices[..cIdx]);
+                if (!probe.Executed)
+                    throw new InvalidOperationException($"Choice prefix could not replay {action.Kind} at selection {cIdx}.");
+                if (!probe.NeedsChoice)
+                    break;
+            }
             else
             {
                 var probe = teamReplay.Fork();
                 var step = new MultiplayerHotAction(action, recipient).Execute(probe, probeScratch, choices[..cIdx]);
-                if (!step.NeedsChoice || probe.ChoiceOwner != probe.Root.LocalIndex)
+                if (!step.Executed || !step.NeedsChoice || probe.ChoiceOwner != probe.Root.LocalIndex)
                     throw new InvalidOperationException("Choice replay left the local player's input boundary.");
                 probeState = probe.State(probe.Root.LocalIndex);
                 probeCold = probe.Cold(probe.Root.LocalIndex);
             }
 
             HotChoiceSelection sel = choices[cIdx];
-            HotChoiceKind pendingKind = probeScratch.NeedsChoice ? probeScratch.PendingChoiceKind : sel.Kind;
+            HotChoiceKind pendingKind = probeScratch.PendingChoiceKind;
             ushort sourceCardDefId = probeScratch.PendingChoiceSourceCardDefId;
             PlanChoiceTiming timing = ResolveChoiceTiming(in stateBefore, in probeState, action, timingOverride);
 
@@ -996,7 +996,7 @@ internal static class HotPlanMaterializer
                 MapPileType(pendingKind),
                 [token],
                 meta.SourceId,
-                string.Empty,
+                totalCandidates > (meta.IsOptional ? 0 : meta.MaxSelect) ? RequiresSurfaceContextId : string.Empty,
                 timing));
 
             int effectiveMax = totalCandidates > 0 ? Math.Min(meta.MaxSelect, totalCandidates) : meta.MaxSelect;
@@ -2244,20 +2244,20 @@ internal static class HotPlanMaterializer
         return string.IsNullOrEmpty(entry) ? $"Enemy#{enemySlot}" : displayNames.Monster(entry);
     }
 
-    private static int SnapshotAliveEnemyHp(in CombatHotState s, Span<int> dst)
+    private static int SnapshotAliveEnemyHp(in CombatHotState s, Span<int> dst, ushort waterfallGiantDefId)
     {
         int enemyCount = Math.Min((int)s.EnemyCount, Math.Min(HotLimits.MaxEnemies, dst.Length));
         for (int e = 0; e < enemyCount; e++)
         {
             ref readonly HotEnemy enemy = ref s.Enemies[e];
             dst[e] = (enemy.Vital.Flags & HotCreatureFlags.Alive) != 0
-                ? Math.Max(0, enemy.Vital.CurrentHp)
+                ? HotRouteQuality.EnemyHpForProgress(in enemy, waterfallGiantDefId)
                 : 0;
         }
         return enemyCount;
     }
 
-    private static int AccumulateRealEnemyHpLoss(ReadOnlySpan<int> hpBeforeStep, int enemyCountBefore, in CombatHotState after)
+    private static int AccumulateRealEnemyHpLoss(ReadOnlySpan<int> hpBeforeStep, int enemyCountBefore, in CombatHotState after, ushort waterfallGiantDefId)
     {
         int realLoss = 0;
         for (int e = 0; e < enemyCountBefore; e++)
@@ -2266,7 +2266,7 @@ internal static class HotPlanMaterializer
             if (beforeHp <= 0)
                 continue;
             // Works uniformly for Alive, Killed (CurrentHp == 0), and Escaped (CreatureEscaped preserves un-dealt CurrentHp).
-            int afterHp = Math.Max(0, after.Enemies[e].Vital.CurrentHp);
+            int afterHp = HotRouteQuality.EnemyHpForProgress(in after.Enemies[e], waterfallGiantDefId);
             if (afterHp < beforeHp)
                 realLoss += beforeHp - afterHp;
         }
@@ -2294,36 +2294,14 @@ internal static class HotPlanMaterializer
         return snap;
     }
 
-    private static short ResolvePotionSlotCost(
-        int slot,
-        int potionDefId,
-        ushort generatedPotionMask,
-        short[] rootPotionCosts,
-        HotRules rules,
-        in HotSearchPolicy hotPolicy)
-    {
-        if (potionDefId <= 0 || potionDefId >= rules.Potions.Length)
-            return 0;
-        if ((uint)slot < HotLimits.MaxPotions && (generatedPotionMask & (1 << slot)) != 0)
-            return 0;
-        if ((uint)slot < (uint)rootPotionCosts.Length && rootPotionCosts[slot] >= 0)
-            return rootPotionCosts[slot];
-        return HotPotionPolicy.ComputePotionDefCost(
-            rules.Potions[potionDefId],
-            hotPolicy.HasRenewablePotionShapedRock);
-    }
-
     private static void RecordAutomaticPotionUses(
         int[] beforeSlots,
-        ushort beforeGeneratedMask,
         in CombatHotState after,
         int explicitSlot,
         HotRules rules,
-        short[] rootPotionCosts,
-        in HotSearchPolicy hotPolicy,
         int turn,
         List<PredictedPotionUse> potionUses,
-        Dictionary<int, int> potionCountByTurn,
+        Dictionary<int, int> potionCountByTurn, short[]? teamRootCosts, ushort generatedBefore,
         Dictionary<int, int> potionCostByTurn)
     {
         for (int slot = 0; slot < beforeSlots.Length; slot++)
@@ -2334,16 +2312,10 @@ internal static class HotPlanMaterializer
             if (beforeDef != 0 && after.Potions[slot] == 0)
             {
                 string pId = beforeDef < rules.Potions.Length ? rules.Potions[beforeDef].Entry : string.Empty;
-                short cost = ResolvePotionSlotCost(
-                    slot,
-                    beforeDef,
-                    beforeGeneratedMask,
-                    rootPotionCosts,
-                    rules,
-                    in hotPolicy);
+                int cost = teamRootCosts != null && (generatedBefore & (1 << slot)) == 0 ? Math.Max(0, (int)teamRootCosts[slot]) : 0;
                 potionUses.Add(new PredictedPotionUse(slot, pId, cost, Automatic: true));
+                if (cost > 0) potionCostByTurn[turn] = potionCostByTurn.GetValueOrDefault(turn) + cost;
                 potionCountByTurn[turn] = potionCountByTurn.GetValueOrDefault(turn) + 1;
-                potionCostByTurn[turn] = potionCostByTurn.GetValueOrDefault(turn) + cost;
             }
         }
     }

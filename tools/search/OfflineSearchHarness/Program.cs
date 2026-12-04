@@ -44,6 +44,8 @@ internal static class Program
             return HotTeamChecks.Run(resourcesOnly: true);
         if (rawArgs is ["--verify-hot-team-powers"])
             return HotTeamChecks.Run(powersOnly: true);
+        if (rawArgs is ["--verify-hot-team-potion-costs"])
+            return HotTeamChecks.Run(potionCostsOnly: true);
         if (rawArgs is ["--verify-hot-team-spiral"])
             return HotTeamChecks.Run(spiralOnly: true);
         if (rawArgs is ["--verify-hot-team-block"])
@@ -52,6 +54,8 @@ internal static class Program
             return HotTeamChecks.Run();
         if (rawArgs.Length >= 1 && rawArgs[0] == "--verify-hot-import")
             return HotImportRegressionChecks.Run(rawArgs.Skip(1).ToArray());
+        if (rawArgs.Length >= 1 && rawArgs[0] == "--verify-r5-harness")
+            return R5HarnessRegressionChecks.Run(rawArgs.Skip(1).ToArray());
         if (rawArgs.Length >= 1 && rawArgs[0] == "--verify-strategy-policies")
             return StrategyPolicyVerifier.Run(rawArgs.Skip(1).ToArray());
         if (rawArgs.Length >= 1 && rawArgs[0] == "--audit-hot-coverage")
@@ -426,6 +430,7 @@ internal sealed record HarnessOptions
           --milestone <M1|M2>    跑到哪个里程碑（默认 M2）
           --out <dir>            产物目录（默认 <workspace>/offline）
           --workspace <dir>      工作区目录（默认 .local/offline-harness）
+          --verify-hot-team-potion-costs   多人自带药水、阈值覆盖与战斗内生成药水的代价
           --verify-hot-team-spiral   多人涡旋防御的选牌、重放与显示
           --verify-hot-team       双玩家原生结算、出牌归属与手动建议
           --bench-hot-team <角色ID> starter|group|hopper|mercenary|mixed-{mercenary,group,rats,nibbits,berserker} [wide]  双人原生战斗，输出本机与队友各自余血

@@ -246,6 +246,8 @@ require_text 'src/HotKernel/State/HotTeamRoot.cs' 'hash.MixUInt64(Root.Members[i
 require_text 'src/Runtime/SolverController.cs' 'rootSnapshot.IsMultiplayerAdvisor ? null : PrepareInCombatRustKernel' 'multiplayer manual advisor boundary'
 require_text 'src/HotSearch/MultiplayerHotSearch.cs' 'AtDepth(route.Best, route.ComparisonCycle)' 'multiplayer manual advisor boundary'
 forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'HotRouteQuality.' 'single-player policy in multiplayer search'
+forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'HotPotionPolicy.ComputePotionSpendHp(' 'single-player policy in multiplayer search'
+forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'HotPotionPolicy.ComputePotionDefCost(' 'single-player policy in multiplayer search'
 forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'HotSearchCoordinator.Solve(' 'single-player policy in multiplayer search'
 forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'PrepareInCombatRustKernel(' 'single-player policy in multiplayer search'
 forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'SolverController.' 'single-player policy in multiplayer search'

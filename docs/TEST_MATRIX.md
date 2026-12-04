@@ -2,6 +2,10 @@
 
 多人离线入口为 `OfflineSearchHarness --verify-hot-team`。双人原生局面覆盖箭矢归属、群攻、队友额外回合、跨角色用药及本机选路。1.0.7 合并时的执行结果见[合并与验证记录](archive/strategy/upstream-106-preflight-20261201.md)。
 
+## 官方 1.0.8 合并验证
+
+本轮单人六职业回放、药水策略、多人伤害及手动输入结果见[合并记录](archive/strategy/upstream-108-merge-20261204.md)。多人药水代价专项使用 `--verify-hot-team-potion-costs`。
+
 ## 多人涡旋防御
 
 `--verify-hot-team-spiral` 在游戏程序集的双铁甲局面中将同名普通防御和涡旋防御放入手牌。剩 1 能量、即将受到 9 点伤害时，多人搜索选择涡旋防御。另用 2 能量逐张核对计划匹配的原牌实例、模拟与原生格挡增量（10 和 5），以及面板的附魔标题、提示与重放次数（1 和 0）。面板验证覆盖结构化快照。
@@ -22,7 +26,11 @@
 
 ## 多人 0.114 原生对照
 
-本轮通过的游戏宿主场景包括 `MULTIPLAYER-TOASTY-CONTROLS`、`MULTIPLAYER-ARROW-OWNERSHIP`、`MULTIPLAYER-SHARED-DAMAGE`、`MULTIPLAYER-RELIC-OWNERSHIP`、`MULTIPLAYER-RELIC-EXTRA-TURN-SOURCE`、标准与恐惧模式 `MULTIPLAYER-MODE-MOVES` 及 `MULTIPLAYER-TARGETED-MOVES`。额外回合覆盖仅队友、仅本机和双方参加三种情况。离线 `--verify-hot-team-block` 用本机与队友不同的敏捷值和队友脆弱对照三张格挡牌。`--verify-hot-team-powers` 逐步核对拦截后的受击、跨玩家生成灵魂与能力牌复制。`--verify-hot-team-resources` 对照金币、最大生命、队友死亡、复活和监听恢复。历史单人验证按各自版本列在下方。
+官方 1.0.6 合并时通过的游戏宿主场景包括 `MULTIPLAYER-TOASTY-CONTROLS`、`MULTIPLAYER-ARROW-OWNERSHIP`、`MULTIPLAYER-SHARED-DAMAGE`、`MULTIPLAYER-RELIC-OWNERSHIP`、`MULTIPLAYER-RELIC-EXTRA-TURN-SOURCE`、标准与恐惧模式 `MULTIPLAYER-MODE-MOVES` 及 `MULTIPLAYER-TARGETED-MOVES`。额外回合覆盖仅队友、仅本机和双方参加三种情况。离线 `--verify-hot-team-block` 用本机与队友不同的敏捷值和队友脆弱对照三张格挡牌。`--verify-hot-team-powers` 逐步核对拦截后的受击、跨玩家生成灵魂与能力牌复制。`--verify-hot-team-resources` 对照金币、最大生命、队友死亡、复活和监听恢复。历史单人验证按各自版本列在下方。
+
+## 官方 1.0.7 与 1.0.8 的历史验证
+
+官方 1.0.7 的 219 场黄金集（207 胜）与冒烟检查见[官方交接记录](archive/performance/handoff-mac-1.0.7.md)。官方 1.0.8 记录了 10 组独立检查和 11 项内核检查。多人 fork 本轮执行的项目及结果见本页的[合并记录](archive/strategy/upstream-108-merge-20261204.md)。
 
 ## 1.0.6 Var0 精度导入、Wither 扣血与 12 张动态计算牌差值去重
 

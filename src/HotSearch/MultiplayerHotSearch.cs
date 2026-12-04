@@ -40,7 +40,11 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
         var trace = path.ToArray();
         var rootBundle = root.HotRoot;
         var rootState = rootBundle.RootState;
-        var costs = HotPotionPolicy.BuildRootSlotCosts(root, in rootState, rootBundle.Rules, policy.PotionStrategy.Thresholds);
+        var costs = new short[HotLimits.MaxPotions];
+        Array.Fill(costs, (short)-1);
+        for (int slot = 0; slot < rootState.PotionSlotCount; slot++)
+            if (rootState.Potions[slot] != 0)
+                costs[slot] = PotionSpend(in rootState, slot, rootBundle.Rules, root.InitialPlayerMaxHp, policy.PotionStrategy.Thresholds);
         var materialization = new HotSearchPolicy(root, damage, policy, rootBundle.Rules, in rootState, costs);
         var metrics = new HotMaterializeMetrics
         {
@@ -154,6 +158,18 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
         return new(best, advice, depth, _deepest, _expanded, _transitions, finals.Count, _clock.Elapsed);
     }
 
+    // Multiplayer values a root bottle at its original opportunity cost throughout the stage.
+    internal static short PotionSpend(in CombatHotState state, int slot, HotRules rules, int maxHp, PotionHpThresholds thresholds)
+    {
+        if ((state.CombatGeneratedPotionMask & (1 << slot)) != 0) return 0;
+        var def = rules.Potions[state.Potions[slot]];
+        var id = HotPotionPolicy.ResolvePotionId(def);
+        var entry = string.IsNullOrEmpty(def.Entry) && id != HotCustomPotionId.None ? HotPotionCatalog.Get(id).Entry : def.Entry;
+        if (thresholds.TryGetOverride(entry, out int value)) return (short)value;
+        return MultiplayerSearchPolicy.DefaultPotionCost(id, def.Rarity, rules.HasRenewablePotionShapedRock,
+            maxHp, def.PrimaryValue, def.StrategicHpCost);
+    }
+
     internal static MultiplayerHotStep? SelectAdvice(MultiplayerHotStep? final, MultiplayerHotStep? stage,
         uint requiredSlots, bool requirePotion)
     {
@@ -223,8 +239,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
             int slot = move.Action.SlotOrHandIdx;
             var def = rules.Potions[before.Potions[slot]];
             if (policy.PotionStrategy.Resolve(slot, def.Entry) == SolverPotionDirective.Force) forced |= 1u << slot;
-            if ((before.CombatGeneratedPotionMask & (1 << slot)) == 0)
-                cost += HotPotionPolicy.ComputePotionDefCost(def, rules.HasRenewablePotionShapedRock, root.InitialPlayerMaxHp, policy.PotionStrategy.Thresholds);
+            cost += PotionSpend(in before, slot, rules, root.InitialPlayerMaxHp, policy.PotionStrategy.Thresholds);
             potions++;
         }
         bool opensPlayableDraw = false;

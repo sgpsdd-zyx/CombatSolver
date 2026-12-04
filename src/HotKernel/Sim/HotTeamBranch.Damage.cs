@@ -60,35 +60,40 @@ internal sealed partial class HotTeamBranch
         if (!IsEnemy(dealer) || !HotCombatEngine.IsValidEnemyTarget(in State(actor), dealer - 3))
             return false;
         int count = Root.Members.Count;
-        Span<HotCombatEngine.HotHit> hits = stackalloc HotCombatEngine.HotHit[count];
-        hits.Clear();
+        var source = new HotCombatEngine.HotDamageSource(dealer, -1, 0, 0, true, false, false);
+        // Each original target can also produce results for its block owner and its two pets.
+        const int receiversPerSeat = 4;
+        Span<HotCombatEngine.HotDamageResult> hits = stackalloc HotCombatEngine.HotDamageResult[count * receiversPerSeat];
+        Span<int> lengths = stackalloc int[count];
+        Span<uint> kills = stackalloc uint[count];
         bool damagedAny = false;
         for (int seat = 0; seat < count; seat++)
         {
             using var focus = EnterSeat(scratch, seat);
-            hits[seat] = HotCombatEngine.ApplyHitPoints(ref State(seat), ref Cold(seat),
-                Root.Members[seat].Combat.Rules, scratch, dealer, 0, damage, isPoweredAttack: true,
-                isUnblockable: false, cardIdx: -1, cardDefId: 0, capOnlyModifiers: false, checkDealer: false);
+            lengths[seat] = HotCombatEngine.SettleDamageTarget(ref State(seat), ref Cold(seat),
+                Root.Members[seat].Combat.Rules, scratch, in source, 0, damage,
+                hits.Slice(seat * receiversPerSeat, receiversPerSeat));
             if (scratch.NeedsChoice) return false;
         }
         for (int seat = 0; seat < count; seat++)
         {
-            ref readonly var hit = ref hits[seat];
-            if (!hit.Applied) continue;
+            var results = hits.Slice(seat * receiversPerSeat, lengths[seat]);
+            if (results.IsEmpty) continue;
             using var focus = EnterSeat(scratch, seat);
-            HotCombatEngine.FinishHit(ref State(seat), ref Cold(seat), Root.Members[seat].Combat.Rules,
-                scratch, in hit, deferKill: true);
+            kills[seat] = HotCombatEngine.DispatchDamageResults(ref State(seat), ref Cold(seat),
+                Root.Members[seat].Combat.Rules, scratch, in source, results);
             if (scratch.NeedsChoice) return false;
-            fullyBlockedAnyHit |= hit.FullyBlocked;
-            if (hit.Unblocked > 0) unblockedHits[seat]++;
-            damagedAny |= hit.WuppyLoss + hit.OstyLoss + hit.Unblocked > 0;
+            fullyBlockedAnyHit |= results[0].FullyBlocked;
+            if (results[0].Unblocked > 0) unblockedHits[seat]++;
+            foreach (var result in results)
+                damagedAny |= result.Unblocked > 0;
         }
         for (int seat = 0; seat < count; seat++)
         {
-            if (!hits[seat].Killed || State(seat).Player.CurrentHp > 0) continue;
+            if (lengths[seat] == 0 || kills[seat] == 0) continue;
             using var focus = EnterSeat(scratch, seat);
-            HotCombatEngine.KillCreature(ref State(seat), ref Cold(seat), Root.Members[seat].Combat.Rules,
-                scratch, targetSlot: 0);
+            HotCombatEngine.KillDamageReceivers(ref State(seat), ref Cold(seat), Root.Members[seat].Combat.Rules,
+                scratch, in source, hits.Slice(seat * receiversPerSeat, lengths[seat]), kills[seat]);
             if (scratch.NeedsChoice) return false;
         }
         if (damagedAny) suckHits++;

@@ -1,3 +1,6 @@
+using CombatSolver.HotKernel;
+using MegaCrit.Sts2.Core.Entities.Potions;
+
 namespace CombatSolver;
 
 internal sealed record MultiplayerSearchPolicy(
@@ -9,6 +12,23 @@ internal sealed record MultiplayerSearchPolicy(
     public MultiplayerContributionObjective? Objective { get; init; }
     public bool CreditSharedDamage { get; init; } = true;
     public MultiplayerTurnSetup? TurnSetup { get; init; }
+
+    internal static short DefaultPotionCost(HotCustomPotionId id, PotionRarity rarity, bool renewableRock,
+        int maxHp, int healPercent, short customCost = 0)
+    {
+        if (rarity == PotionRarity.Token || id == HotCustomPotionId.PotionShapedRock && renewableRock)
+            return 0;
+        int cost = id switch
+        {
+            HotCustomPotionId.Ambergris => Math.Max(18, (int)Math.Ceiling(maxHp * 0.4m)),
+            HotCustomPotionId.BloodPotion => Math.Max(9, (int)(maxHp * ((healPercent > 0 ? healPercent : 20) / 100m)) + 1),
+            HotCustomPotionId.RegenPotion or HotCustomPotionId.EntropicBrew or HotCustomPotionId.FruitJuice
+                or HotCustomPotionId.PotionShapedRock => 9,
+            HotCustomPotionId.None => customCost > 0 ? customCost : PotionHpThresholds.DefaultStandard,
+            _ => HotPotionCatalog.Get(id).BaseStrategicHpCost,
+        };
+        return (short)Math.Clamp(cost, 0, short.MaxValue);
+    }
 
     public SolverSearchProfile ResolveSearchProfile(SearchPolicySnapshot policy)
     {

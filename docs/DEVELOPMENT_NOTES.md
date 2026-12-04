@@ -1,6 +1,10 @@
 # CombatSolver 开发笔记
 
-## 多人 fork 1.0.10
+## 多人 fork 1.0.11
+
+合入官方 1.0.8。多人沿用手动请求与原有药水代价，按席位复用官方受击处理。边界与验证见[合并记录](archive/strategy/upstream-108-merge-20261204.md)。
+
+### 随版交付的 1.0.10 本地修复
 
 多人动作原已记录涡旋附魔并按额外一次重放结算，但面板只读取基础重放次数，且只为墨染附魔追加名称。多人建议现在复用战斗内核的附魔重放次数，涡旋的标题与提示使用游戏本地化。
 
@@ -15,6 +19,10 @@
 1.0.9 的队友生命评分与抽牌铺垫见[开发归档](archive/development/multiplayer-109-20261201.md)，交付记录见[发布凭证](releases/1.0.9-PUBLISH.md)。
 
 1.0.8 的长线选路与能力牌铺垫见[开发归档](archive/development/multiplayer-108-20261201.md)，交付记录见[发布凭证](releases/1.0.8-PUBLISH.md)。1.0.7 迁移托管战斗内核的开发与验证记录见[官方 1.0.6 合并归档](archive/strategy/upstream-106-preflight-20261201.md)。
+
+官方 1.0.8 的搜索内核深度与中后盘精炼升级、混沌药水与生成药水策略完善、实时候选预览／阶段状态栏／默认 300 秒预算，以及手操误报重算、万物一心、枯萎打击与原生选牌修复见[1.0.8 更新日志](releases/upstream/1.0.8-RELEASE_NOTES.md)。
+
+官方 1.0.7 的 Wave 3B/4A/4D/5 搜索内核全面升级（219 场黄金集 `207/219`）、金色更优世界线横幅与一键提交、文本输入热键隔离及战斗重置代次修复见[1.0.7 更新日志](releases/upstream/1.0.7-RELEASE_NOTES.md)，Mac 过夜冲刺 Wave 6 交接基线见[1.0.7 交接手册](archive/performance/handoff-mac-1.0.7.md)。
 
 1.0.6 的 Var0 精度导入修复、Wither 回合末扣血对齐与 12 张动态计算牌差值去重见[历史卷 39](archive/development/volume-39.md)，玩家说明见[1.0.6 更新日志](releases/1.0.6-RELEASE_NOTES.md)。
 

@@ -150,9 +150,14 @@ internal sealed partial class SolverPotionStrategyPanel : PanelContainer
                 HotCustomPotionId catalogId = HotPotionCatalog.FindByEntry(potion.Id.Entry);
                 bool searchable = catalogId != HotCustomPotionId.None
                     && HotPotionCatalog.Get(catalogId).IsCombatUsable;
-                int defaultThreshold = searchable
-                    ? PotionValuationRegistry.DefaultStrategicHpCost(potion, hasRenewableRock, playerMaxHp)
-                    : 0;
+                int defaultThreshold = 0;
+                if (searchable)
+                {
+                    defaultThreshold = state!.Players.Count > 1
+                        ? MultiplayerSearchPolicy.DefaultPotionCost(catalogId, potion.Rarity, hasRenewableRock, playerMaxHp,
+                            catalogId == HotCustomPotionId.BloodPotion ? potion.DynamicVars["HealPercent"].IntValue : 0)
+                        : PotionValuationRegistry.DefaultStrategicHpCost(potion, hasRenewableRock, playerMaxHp);
+                }
                 potions.Add(new HeldPotionRow(
                     slot,
                     potion,
