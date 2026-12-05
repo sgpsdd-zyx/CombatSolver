@@ -126,8 +126,23 @@ internal sealed partial class UnattendedTestRunner
 
         SolverController.RequestSearch(_host, state, SearchReason.Manual);
         SolverResult result = await WaitForMultiplayerChoiceResultAsync();
-        if (SolverOverlaySnapshot.Capture(result, unexpectedReplan: false).Turns[0].TurnStartChoices.Count == 0)
+        var snapshot = SolverOverlaySnapshot.Capture(result, unexpectedReplan: false);
+        if (snapshot.Turns[0].TurnStartChoices.Count == 0)
             throw new InvalidOperationException("Multiplayer result did not display its suggested exhaust.");
+        var longRoute = snapshot with
+        {
+            Turns = Enumerable.Range(1, 40).Select(turn => snapshot.Turns[0] with { Turn = turn }).ToArray(),
+        };
+        SolverOverlay.ShowResult(_host, longRoute);
+        if (SolverOverlay.VisibleRouteRowsForTesting != 40)
+            throw new InvalidOperationException("Multiplayer overlay truncated the long route.");
+        SolverOverlay.ShowResult(_host, longRoute with { IsMultiplayerAdvice = false });
+        if (SolverOverlay.VisibleRouteRowsForTesting != SolverWeights.UiTurnRows)
+            throw new InvalidOperationException("Solo display did not restore its normal row limit.");
+        SolverOverlay.ShowResult(_host, snapshot);
+        if (SolverOverlay.VisibleRouteRowsForTesting != snapshot.Turns.Count)
+            throw new InvalidOperationException("Short advice retained obsolete route rows.");
+        _completedChecks.Add("MultiplayerOverlay:40Rows:SoloLimit:ShortAdvice");
         Player peer = state.Players.Single(player => player != local);
         ActionExecutor executor = RunManager.Instance.ActionExecutor;
         GameAction paused = executor.CurrentlyRunningAction

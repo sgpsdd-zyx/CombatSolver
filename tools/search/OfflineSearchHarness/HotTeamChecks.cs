@@ -25,22 +25,27 @@ namespace OfflineSearchHarness;
 
 internal static partial class HotTeamChecks
 {
-    public static int Run(bool supportOnly = false, bool powersOnly = false, bool resourcesOnly = false, bool longTermOnly = false, string? tactic = null, bool spiralOnly = false, bool potionCostsOnly = false)
+    public static int Run(bool supportOnly = false, bool powersOnly = false, bool resourcesOnly = false, bool longTermOnly = false, string? tactic = null, bool spiralOnly = false, bool potionCostsOnly = false, bool lastSurvivor = false, bool boss = false)
     {
         var loop = new MainLoopContext();
         var workspace = Path.Combine(Directory.GetCurrentDirectory(), ".local", "offline-harness", "hot-team");
         GameBootstrap.EnsureBootstrapped(loop, new HarnessOptions { WorkspaceDirectory = workspace, OutputDirectory = workspace });
         try
         {
-            bool ironclads = longTermOnly || tactic != null || spiralOnly;
+            bool ironclads = lastSurvivor || longTermOnly || tactic != null || spiralOnly;
             var scenario = ironclads
-                ? new HarnessScenario("IRONCLAD", "FUZZY_WURM_CRAWLER_WEAK", "LONGVIEW106", 0, 0)
+                ? new HarnessScenario("IRONCLAD", boss ? "CEREMONIAL_BEAST_BOSS" : "FUZZY_WURM_CRAWLER_WEAK", "LONGVIEW106", 0, 0)
                 : new HarnessScenario("FOOL", "FUZZY_WURM_CRAWLER_WEAK", "TEAMHOT106", 0, 0);
             CharacterModel teammate = ironclads ? ModelDb.Character<Ironclad>() : ModelDb.Character<Fool>();
             loop.RunUntilCompleted(OfflineCombat.EnterCombatRoomAsync(scenario, teammate),
                 TimeSpan.FromSeconds(30), "enter two-player combat");
             var combat = OfflineCombat.WaitForPlayableCombat(loop);
             Player local = LocalContext.GetMe(combat)!;
+            if (lastSurvivor)
+            {
+                VerifyLastSurvivor(combat, local, loop, boss);
+                return 0;
+            }
             if (potionCostsOnly)
             {
                 VerifyTeamPotionCosts(combat, local, loop);
@@ -257,7 +262,7 @@ internal static partial class HotTeamChecks
             loop.RunUntilCompleted(search, TimeSpan.FromSeconds(15), "fixed multiplayer search and materialization");
             var route = search.GetAwaiter().GetResult();
             Check(route.IsMultiplayerAdvice && route.ExpandedNodes <= 42 && route.AdvisoryComparisonCycles > 0 &&
-                route.AdvisoryComparisonCycles <= objective.RemainingCycles && route.AdvisorySearchedEnemyCycles <= advisor.Horizon &&
+                route.AdvisoryComparisonCycles <= objective.RemainingCycles && route.AdvisorySearchedEnemyCycles <= route.AdvisoryHorizon &&
                 route.AdvisoryQuotaFrontierCount <= 16 && route.BestNode.Actions.Count > 0 && route.Continuations.Count == 0 &&
                 solveRoot.LiveStamp == LiveCombatStamp.Capture(combat), "bounded manual advice replay from a frozen root");
             Console.WriteLine($"team search expanded={route.ExpandedNodes}, transitions={route.TransitionCount}, comparison={route.AdvisoryComparisonCycles}, deepest={route.AdvisorySearchedEnemyCycles}");

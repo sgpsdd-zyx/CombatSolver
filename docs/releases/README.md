@@ -4,6 +4,8 @@
 
 按版本倒序列出已有玩家更新日志，包括历史草案。是否正式发布以对应 Git 标签和发布记录为准；未发布改动见 [开发笔记](../DEVELOPMENT_NOTES.md)。发布 ZIP 存放在仓库根目录的 `releases/`，此处只保存文档。
 
+**多人 fork 1.0.12 本地定版。** 合入官方 1.0.9，改进队友全部倒下后的整场选路。[中英更新说明](1.0.12-RELEASE_NOTES.md) · [合并验证](../archive/strategy/upstream-109-merge-20261204.md)
+
 **[多人 fork 1.0.11 已发布](https://github.com/sgpsdd-zyx/CombatSolver/releases/tag/v1.0.11)。** 合入官方 1.0.7、1.0.8，包含本地 1.0.10 的多人涡旋标识修复。[中英更新说明](1.0.11-RELEASE_NOTES.md) · [发布凭证](1.0.11-PUBLISH.md) · [合并验证](../archive/strategy/upstream-108-merge-20261204.md)
 
 **[多人 fork 1.0.9 已发布](https://github.com/sgpsdd-zyx/CombatSolver/releases/tag/v1.0.9)**，改进保护队友与抽牌斩杀的选路。见[中英更新说明](1.0.9-RELEASE_NOTES.md)和[发布凭证](1.0.9-PUBLISH.md)。
@@ -30,7 +32,7 @@
 
 | 版本系列 | 更新日志 |
 |---|---|
-| 1.0 | [1.0.11（fork，已发布）](1.0.11-RELEASE_NOTES.md) · [1.0.10（本地定版，并入 1.0.11）](1.0.10-RELEASE_NOTES.md) · [1.0.8 官方原文](upstream/1.0.8-RELEASE_NOTES.md) · [1.0.7 官方原文](upstream/1.0.7-RELEASE_NOTES.md) · [1.0.9（fork，已发布）](1.0.9-RELEASE_NOTES.md) · [1.0.8（fork，已发布）](1.0.8-RELEASE_NOTES.md) · [1.0.7（fork，已发布）](1.0.7-RELEASE_NOTES.md) · [1.0.6 官方原文](1.0.6-RELEASE_NOTES.md) · [1.0.5 官方原文](1.0.5-RELEASE_NOTES.md) · [1.0.4 官方原文](1.0.4-RELEASE_NOTES.md) · [1.0.3 官方原文](1.0.3-RELEASE_NOTES.md) · [1.0.2 官方原文](1.0.2-RELEASE_NOTES.md) · [1.0.1 官方原文](1.0.1-RELEASE_NOTES.md) · [1.0.0 官方原文](1.0.0-RELEASE_NOTES.md) |
+| 1.0 | [1.0.12（fork）](1.0.12-RELEASE_NOTES.md) · [官方 1.0.9 原文](upstream/1.0.9-RELEASE_NOTES.md) · [1.0.11（fork，已发布）](1.0.11-RELEASE_NOTES.md) · [1.0.10（本地定版，并入 1.0.11）](1.0.10-RELEASE_NOTES.md) · [1.0.8 官方原文](upstream/1.0.8-RELEASE_NOTES.md) · [1.0.7 官方原文](upstream/1.0.7-RELEASE_NOTES.md) · [1.0.9（fork，已发布）](1.0.9-RELEASE_NOTES.md) · [1.0.8（fork，已发布）](1.0.8-RELEASE_NOTES.md) · [1.0.7（fork，已发布）](1.0.7-RELEASE_NOTES.md) · [1.0.6 官方原文](1.0.6-RELEASE_NOTES.md) · [1.0.5 官方原文](1.0.5-RELEASE_NOTES.md) · [1.0.4 官方原文](1.0.4-RELEASE_NOTES.md) · [1.0.3 官方原文](1.0.3-RELEASE_NOTES.md) · [1.0.2 官方原文](1.0.2-RELEASE_NOTES.md) · [1.0.1 官方原文](1.0.1-RELEASE_NOTES.md) · [1.0.0 官方原文](1.0.0-RELEASE_NOTES.md) |
 | 0.51 | [0.51.9 官方原文](0.51.9-RELEASE_NOTES.md) · [0.51.8 官方原文](0.51.8-RELEASE_NOTES.md) · [0.51.7 官方原文](upstream/0.51.7-RELEASE_NOTES.md) · [0.51.6 官方原文](upstream/0.51.6-RELEASE_NOTES.md) · [0.51.7（fork，已发布）](0.51.7-RELEASE_NOTES.md) · [0.51.6（fork，已发布）](0.51.6-RELEASE_NOTES.md) · [0.51.5 官方原文](0.51.5-RELEASE_NOTES.md) · [0.51.4 官方原文](upstream/0.51.4-RELEASE_NOTES.md) · [0.51.4（fork，已发布）](0.51.4-RELEASE_NOTES.md) · [0.51.3 官方原文](0.51.3-RELEASE_NOTES.md) · [0.51.2 官方原文](0.51.2-RELEASE_NOTES.md) · [0.51.1 · 0.113 适配 Part 2](0.51.1-RELEASE_NOTES.md) · [0.51.0 · 0.113 适配 Part 1](0.51.0-RELEASE_NOTES.md) |
 | 0.50 | [0.50.2（fork，已发布）](0.50.2-RELEASE_NOTES.md) · [0.50.1 官方原文](upstream/0.50.1-RELEASE_NOTES.md) · [0.50.1（fork，已发布）](0.50.1-RELEASE_NOTES.md) · [0.50.0 官方原文](0.50.0-RELEASE_NOTES.md) |
 | 0.49 | [0.49.4 官方原文](0.49.4-RELEASE_NOTES.md) · [0.49.3 官方原文](0.49.3-RELEASE_NOTES.md) · [0.49.2 官方原文](upstream/0.49.2-RELEASE_NOTES.md) · [0.49.1 官方原文](upstream/0.49.1-RELEASE_NOTES.md) · [0.49.1（fork，历史准备版）](0.49.1-PUBLISH.md) · [0.49.2（fork，已发布）](0.49.2-RELEASE_NOTES.md) · [0.49.0 官方原文](0.49.0-RELEASE_NOTES.md) |

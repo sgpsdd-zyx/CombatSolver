@@ -685,8 +685,11 @@ internal static class HotMonsters
         if (monsterId == HotMonsterId.ThievingHopper && string.Equals(moveId, "THIEVERY_MOVE", StringComparison.Ordinal))
         {
             if (scratch.Team is { } team)
+            {
+                byte thief = dealerSlot;
                 team.ForEachLiving(scratch, (ref CombatHotState t, ref HotColdSidecar? c, HotRules r, HotExecScratch x) =>
-                    ApplyThievingHopperStealCard(ref t, r, dealerSlot));
+                    ApplyThievingHopperStealCard(ref t, r, thief));
+            }
             else
                 ApplyThievingHopperStealCard(ref s, rules, dealerSlot);
         }
@@ -1589,10 +1592,10 @@ internal static class HotMonsters
                     else
                         Beckon(ref s, ref cold, rules, scratch);
 
-                    void Beckon(ref CombatHotState target, ref HotColdSidecar? sidecar, HotRules targetRules, HotExecScratch exec)
+                    static void Beckon(ref CombatHotState target, ref HotColdSidecar? sidecar, HotRules targetRules, HotExecScratch exec)
                     {
                         AddMonsterStatusCards(ref target, ref sidecar, targetRules, exec, HotCustomCardId.Beckon, HotPileKind.Draw, 1, true);
-                        if (isDread && !exec.NeedsChoice)
+                        if (targetRules.RulesSnapshot.IsDread && !exec.NeedsChoice)
                             AddMonsterStatusCards(ref target, ref sidecar, targetRules, exec, HotCustomCardId.Beckon, HotPileKind.Hand, 1, false);
                         if (!exec.NeedsChoice)
                             AddMonsterStatusCards(ref target, ref sidecar, targetRules, exec, HotCustomCardId.Beckon, HotPileKind.Discard, 1, false);

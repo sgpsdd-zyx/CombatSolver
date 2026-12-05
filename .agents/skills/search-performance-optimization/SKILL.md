@@ -5,7 +5,7 @@ description: Tune or optimize CombatSolver's HotSearch planner, evaluator, pruni
 
 # Search Performance & Quality Optimization
 
-多人搜索执行本机贡献目标、三周期截止和至多十四个敌方周期。队友决策仅允许来自已发生的原生历史；不得注入单人治疗或成长证书、胜利剪枝和独立策略脚本。多人药水估价由 MultiplayerSearchPolicy 与 MultiplayerHotSearch 维护，面板和回放使用相同默认值。普通时间和节点上限乘二，显式固定预算沿用请求值。不要启动可见 Steam。
+有队友存活时，多人按三周期贡献和真实战损选路，最多推演十四个敌方周期。仅本机存活时以完整胜局优先，普通战上限 28、首领 40。两种情况下，选中胜局均返回直至终局的动作。队友决策仅允许来自已发生的原生历史；不得注入单人治疗或成长证书、胜利剪枝和独立策略脚本。多人药水估价由 MultiplayerSearchPolicy 与 MultiplayerHotSearch 维护，面板和回放使用相同默认值。普通时间和节点上限乘二，显式固定预算沿用请求值。不要启动可见 Steam。
 
 
 调整搜索质量、求解速度、束宽/节点配额、转置去重、局面评分或药水/成长策略时使用本指南。**一切调优以成对 A/B 对比和实测数据为依据，不做盲调与局部过拟合。**

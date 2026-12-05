@@ -6,7 +6,7 @@
 
 ## 1. 运行链
 
-主线程捕获稳定战斗根（`CombatRootSnapshot` + `HotRootBundle`）→ 冻结请求政策（`SearchPolicySnapshot`）→ 当满足单人原版条件且启用 `UseRustCombatKernel` 时，主线程额外捕获 `RustKernelLiveStateDto` 交由原生 `rust/`（`sts2-ffi`）并行求解，随后由 `InCombatRustKernelResultMaterializer` 在 `HotRootBundle` 上逐动作回放验证并通过 `HotPlanMaterializer.MaterializeFromSteps` 物化 `CombatPlan`；任一排除、加载异常、不支持或回放失配均 fail-closed 自动回退至后台 `HotSearchCoordinator`（`CombatHotState`）→ 主线程 `SolverController` 接收结果并通过原版公开入口部署当前回合 → `HotContinuationStamp` / `ContinuationStamp` 核对跨回合一致性并在失配时重新捕获。
+主线程从稳定战斗根冻结请求，单人交由 C# `HotSearchCoordinator`，多人交由 `MultiplayerHotSearch`。多人按根上存活玩家决定胜局与未完成路线的优先级及搜索窗口。两者经 `HotPlanMaterializer` 回放所选动作。单人可部署并核对续接戳，多人仅显示建议。官方 1.0.9 在设置和运行时准入处关闭了实验性 Rust 后端，旧配置自动迁移。
 
 后台只读取纯值内核状态与冻结政策，绝不接触 live 战斗对象、设置单例或 Godot API；未知语义在根捕获或模拟边界显式失败。
 

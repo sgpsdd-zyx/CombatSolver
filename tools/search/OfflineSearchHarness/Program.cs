@@ -38,6 +38,8 @@ internal static class Program
             return HotTeamChecks.RunClassBenchmark(rawArgs[1], rawArgs[2], wide: rawArgs.Length == 4);
         if (rawArgs is ["--verify-hot-team-tactics", "guard" or "covered" or "draw" or "unaffordable"])
             return HotTeamChecks.Run(tactic: rawArgs[1]);
+        if (rawArgs is ["--verify-hot-team-last-survivor"] or ["--verify-hot-team-last-survivor", "boss"])
+            return HotTeamChecks.Run(lastSurvivor: true, boss: rawArgs.Length == 2);
         if (rawArgs is ["--verify-hot-team-long-term"])
             return HotTeamChecks.Run(longTermOnly: true);
         if (rawArgs is ["--verify-hot-team-resources"])
@@ -74,6 +76,8 @@ internal static class Program
             return ChoiceBenchRunner.Run(rawArgs.Skip(1).ToArray());
         if (rawArgs.Length >= 1 && rawArgs[0] == "--replay-bundle")
             return PlayerBeatReplayRunner.RunReplayBundle(rawArgs.Skip(1).ToArray());
+        if (rawArgs.Length >= 1 && rawArgs[0] == "--batch-bundles")
+            return PlayerBeatReplayRunner.RunBatchBundles(rawArgs.Skip(1).ToArray());
         if (rawArgs.Length >= 1 && rawArgs[0] == "--bench-player-corpus")
             return PlayerBeatReplayRunner.RunPlayerCorpus(rawArgs.Skip(1).ToArray());
         if (rawArgs.Length >= 1 && rawArgs[0] == "--eval-specs")
@@ -419,7 +423,8 @@ internal sealed record HarnessOptions
           --soak-deploy [...]    Layer 3：整场求解→部署反重算压测（--fights N --seed S --pool all|high-risk[0%T0/80%T2/20%T1] --profile Medium|High --dop 8 --out PATH --dump-outcomes PATH）
           --bench-corpora [...]  既有真实根批量评测（--tier all|dev|holdout --profile Medium --dop 8 --potion-policy Smart|Disabled --dump-outcomes PATH）
           --bench-choices [...]  Stage 8D 高分支选牌与回合准备基准（--profile Medium --dop 8 --dump-outcomes PATH）
-          --replay-bundle <path> 纯 .NET 单包回放/锁步差分/部署审计（--lockstep-actions --deploy --dump-diff PATH --no-rollout）
+          --replay-bundle <path> 纯 .NET 单包回放/锁步差分/部署审计（--lockstep-only --lockstep-actions --deploy --dump-diff PATH --no-rollout）
+          --batch-bundles <dir|manifest.json>  单进程热启动批量问题包锁步/部署筛查（--lockstep-only|--deploy --skip-mod-mismatch --shard i/W --dop 4 --out PATH --out-jsonl PATH --dump-diff-dir DIR）
           --bench-player-corpus <manifest.json>  玩家击败求解器真实语料批量评测与记分板（--split all|dev|holdout --profile Medium --dop 8 --no-rollout --dump-outcomes PATH）
           --compare-outcomes <base.json> <cand.json> [--out PATH] [--check-exact] [--gate]  成对 A/B 经济价值 V 与胜率/战损/延迟/可靠性对比
           --no-rollout           关闭 Stage 8C 回合边界 Rollout（单构建 A/B 开关）
@@ -435,6 +440,7 @@ internal sealed record HarnessOptions
           --verify-hot-team       双玩家原生结算、出牌归属与手动建议
           --bench-hot-team <角色ID> starter|group|hopper|mercenary|mixed-{mercenary,group,rats,nibbits,berserker} [wide]  双人原生战斗，输出本机与队友各自余血
           --verify-hot-team-tactics guard|covered|draw|unaffordable  回放队友防护或抽牌铺垫的多人选路
+          --verify-hot-team-last-survivor [boss]   最后一名玩家的完整清场、预算边界与队友复活
           --verify-hot-team-long-term   比较多人立即斩杀和阶段后击杀的首回合建议
           --multiplayer-strategy-contracts   三周期阶段账本和战损取舍
           --language <code>      本地化语言码（默认 eng）

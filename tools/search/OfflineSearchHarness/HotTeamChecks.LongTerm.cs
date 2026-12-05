@@ -58,12 +58,82 @@ internal static partial class HotTeamChecks
             {
                 Check(route.Best.Current is { SurvivingVictory: true, Cycle: 3, Hp: 65 }
                     && route.Best.Cycles is { Value: { Won: false, Cycle: 3, EnemyHp: > 0 } }
-                    && ReferenceEquals(route.Advice, route.Best.Cycles.Path), "late victory preserves the stage cutoff");
+                    && ReferenceEquals(route.Advice, route.Best.Path), "return the kill beyond the cooperative comparison stage");
                 VerifyConditionalRanking(search, route.Best);
                 ReplayWinningLine(combat, local, loop, route.Best);
             }
         }
         Console.WriteLine("PASS --verify-hot-team-long-term");
+    }
+
+    private static void VerifyLastSurvivor(CombatState combat, Player local, MainLoopContext loop, bool boss)
+    {
+        EnableNativeTeamTurns();
+        void Native(Task task) => loop.RunUntilCompleted(task, TimeSpan.FromSeconds(5), "last survivor setup");
+        var peer = combat.Players.Single(p => p != local);
+        var cards = local.PlayerCombatState!;
+        Native(CardPileCmd.RemoveFromCombat(cards.AllCards.ToArray(), true));
+        Native(CardPileCmd.AddGeneratedCardToCombat(combat.CreateCard(ModelDb.Card<StrikeIronclad>(), local), PileType.Hand, local));
+        local.Creature.SetMaxHpInternal(500);
+        local.Creature.SetCurrentHpInternal(500);
+        var enemy = combat.Enemies.Single();
+        enemy.SetMaxHpInternal(96);
+        enemy.SetCurrentHpInternal(96);
+        var settings = SolverController.CaptureSearchPolicy(SolverSettings.Capture(), combat, false, null);
+        var session = new MultiplayerContributionSession();
+        var names = SolverDisplayNames.Capture(combat);
+        SolverResult Request(int nodes)
+        {
+            var root = CombatRootSnapshot.Capture(combat);
+            var advisor = new MultiplayerSearchPolicy { Objective = session.Observe(root.MultiplayerObservation!) };
+            var damage = BattleDamageTracker.Observe(combat);
+            return new MultiplayerHotSearch(root, advisor.Apply(settings with
+            {
+                FixedBudget = true, BudgetOverrideMilliseconds = 8_000,
+                Profile = settings.Profile with { BeamWidth = 4, MaxExpandedNodes = nodes },
+            }), damage.PotionsUsedSoFar).Search(names, damage, CancellationToken.None);
+        }
+
+        Native(CreatureCmd.Kill(peer.Creature, force: true));
+        var partial = Request(2);
+        Check(partial.AdvisoryLastSurvivor && partial.AdvisoryHorizon == (boss ? 40 : 28) && !partial.CombatEndedTurn.HasValue && partial.ExpandedNodes <= 2
+            && partial.BestNode.Actions.Count > 0, "insufficient budget returns a partial route");
+        Native(CreatureCmd.Heal(peer.Creature, 20));
+        var together = Request(2);
+        Check(!together.AdvisoryLastSurvivor && together.AdvisoryHorizon == 14 && together.AdvisoryObjective?.ParticipantCount == 2,
+            "revived teammate restores cooperative planning on recapture");
+        if (boss)
+        {
+            Console.WriteLine($"PASS native boss: survivor horizon={partial.AdvisoryHorizon} revived={together.AdvisoryHorizon}");
+            return;
+        }
+        Native(CreatureCmd.Kill(peer.Creature, force: true));
+        var full = Request(2_000);
+        Console.WriteLine($"survivor horizon={full.AdvisoryHorizon} returned={full.Snapshot.AdvisoryEnemyCycles} "
+            + $"searched={full.AdvisorySearchedEnemyCycles} clear={full.CombatEndedTurn} expanded={full.ExpandedNodes}");
+        Check(full.AdvisoryHorizon == 28 && full.CombatEndedTurn.HasValue
+            && full.Snapshot.AdvisoryEnemyCycles > 14 && full.ExpandedNodes <= 2_000, "complete late kill from the normal advisor entry");
+        int cycles = 0;
+        foreach (var action in full.BestNode.Actions)
+        {
+            if (action.Kind == PlanActionKind.EndTurn)
+            {
+                int turn = cards.TurnNumber;
+                foreach (var member in combat.Players) CombatManager.Instance.SetReadyToEndTurn(member, false);
+                WaitForPlay(local, turn, loop);
+                cycles++;
+                continue;
+            }
+            Check(action.Kind == PlanActionKind.PlayCard && !peer.Creature.IsAlive, "only the surviving player acts");
+            var card = SolverController.FindCardForDeployment(cards.Hand.Cards.ToList(), action);
+            var target = combat.GetCreature(action.TargetCombatId);
+            Check(card != null && card.CanPlayTargeting(target), "published action is legal in the native fight");
+            Native(PlayNative(card!, target));
+        }
+        Check(!enemy.IsAlive && local.Creature.CurrentHp == full.Snapshot.ProjectedPlayerHp
+            && cycles == full.Snapshot.AdvisoryEnemyCycles, "native clear, survivor HP and enemy cycles");
+        Console.WriteLine($"Native last-survivor replay: enemyHp={enemy.CurrentHp} localHp={local.Creature.CurrentHp} cycles={cycles}");
+        Console.WriteLine("PASS --verify-hot-team-last-survivor");
     }
 
     private static void VerifyTactic(string tactic, CombatState combat, Player local, MainLoopContext loop)

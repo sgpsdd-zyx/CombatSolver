@@ -2,9 +2,13 @@
 
 多人离线入口为 `OfflineSearchHarness --verify-hot-team`。双人原生局面覆盖箭矢归属、群攻、队友额外回合、跨角色用药及本机选路。1.0.7 合并时的执行结果见[合并与验证记录](archive/strategy/upstream-106-preflight-20261201.md)。
 
+## 官方 1.0.9 与多人残局
+
+`--verify-hot-team-last-survivor` 逐步执行建议直到清场，并检查预算受限与队友复活的手动新根。附加 `boss` 参数检查首领战窗口。`--verify-hot-team-long-term` 对照队友尚可行动时的伤亡、用药与已找到的胜局。原生回放、单人内核和测试范围见[本轮记录](archive/strategy/upstream-109-merge-20261204.md)。
+
 ## 官方 1.0.8 合并验证
 
-本轮单人六职业回放、药水策略、多人伤害及手动输入结果见[合并记录](archive/strategy/upstream-108-merge-20261204.md)。多人药水代价专项使用 `--verify-hot-team-potion-costs`。
+1.0.11 定版时的单人六职业回放、药水策略、多人伤害及手动输入结果见[合并记录](archive/strategy/upstream-108-merge-20261204.md)。多人药水代价专项使用 `--verify-hot-team-potion-costs`。
 
 ## 多人涡旋防御
 
@@ -30,7 +34,7 @@
 
 ## 官方 1.0.7 与 1.0.8 的历史验证
 
-官方 1.0.7 的 219 场黄金集（207 胜）与冒烟检查见[官方交接记录](archive/performance/handoff-mac-1.0.7.md)。官方 1.0.8 记录了 10 组独立检查和 11 项内核检查。多人 fork 本轮执行的项目及结果见本页的[合并记录](archive/strategy/upstream-108-merge-20261204.md)。
+官方 1.0.7 的 219 场黄金集（207 胜）与冒烟检查见[官方交接记录](archive/performance/handoff-mac-1.0.7.md)。官方 1.0.8 记录了 10 组独立检查和 11 项内核检查。多人 fork 合入 1.0.8 时的验证见[合并记录](archive/strategy/upstream-108-merge-20261204.md)。
 
 ## 1.0.6 Var0 精度导入、Wither 扣血与 12 张动态计算牌差值去重
 
@@ -174,7 +178,6 @@ pwsh -NoProfile -File tools\testing\run-unattended-test.ps1 -ScenarioId IRONCLAD
 ./tools/testing/run-unattended-test.sh --scenario-id IRONCLAD-AUTO-DEPLOY-CONTRACT --character-id IRONCLAD --encounter-id FUZZY_WURM_CRAWLER_WEAK --verify-combat-root-snapshot --headless-fast-mode-for-test Instant --deployment-fast-mode-for-test Instant --deployment-inter-action-delay-seconds-for-test 0 --timeout-seconds 120
 ```
 
-
 ## 0.48.0 硬错误机制合同
 
 历史结果和复跑命令见[历史卷 22](archive/testing/volume-22.md)。
@@ -186,7 +189,6 @@ PR #204 五项夹具原记录、变基复跑与哨兵明细见[历史归档](arc
 ## PR #203、#204 合并验收（2026-10-04）
 
 13 项无头验收 runId、真实 CLR 工具与 L0 门禁完整明细见[历史归档](archive/testing/pr203-204-b013-20261004.md#pr-203204-合并验收2026-10-04)。
-
 
 ## 性能研究分支
 

@@ -1,5 +1,6 @@
 # CombatSolver 开发笔记历史记录
 
+- [官方 1.0.9 合并与多人残局回放](../strategy/upstream-109-merge-20261204.md)
 - [多人 fork 1.0.9 队友生命与抽牌铺垫](multiplayer-109-20261201.md)
 - [多人 fork 1.0.8 长线策略开发记录](multiplayer-108-20261201.md)
 - [多人 fork 1.0.7 合并与验证](../strategy/upstream-106-preflight-20261201.md)

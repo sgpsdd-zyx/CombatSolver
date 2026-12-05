@@ -35,6 +35,8 @@ internal static class CombatBugReportExporter
     private const long MaximumCapturedSaveBytes = 4L * 1024 * 1024;
     private const int MaximumCheckpoints = 6;
     private const int MaximumArchivedCheckpoints = 6;
+    internal const int MaximumSearchResultEntries = 2048;
+    internal const long MaximumSearchResultBytes = 8L * 1024 * 1024;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -209,6 +211,11 @@ internal static class CombatBugReportExporter
         public long LastSearchableEventCursor = -1;
         public List<object> SearchResults { get; } = [];
         public long SearchResultBytes;
+        public bool SearchResultsTruncated;
+        public int SearchResultsDroppedCount;
+        public int SearchReusedCount;
+        public string? LastFullSearchResultPlanHash { get; set; }
+        public string? LastFullSearchResultCheckpointId { get; set; }
         public int DroppedCaptureErrors;
         public object? LatestEffectivePolicy { get; set; }
         public List<object> SearchPolicies { get; } = [];
@@ -229,13 +236,18 @@ internal static class CombatBugReportExporter
         string ReplanAudit,
         RecordedCombatArchive? Recording,
         object[] SearchPolicies,
-        object[] SearchResults);
+        object[] SearchResults,
+        bool SearchResultsTruncated,
+        int SearchResultsDroppedCount);
 
     private sealed record ForensicArchiveBundle(
         string ManifestJson,
         string CheckpointJson,
         ForensicArchiveSession? Current,
-        ForensicArchiveSession? Recent);
+        ForensicArchiveSession? Recent,
+        bool DiagnosticOnly,
+        string? DefaultCheckpointId,
+        string? FirstErrorRootId);
 
     private static ForensicSession? _currentSession;
     private static ForensicSession? _lastSession;
@@ -315,29 +327,45 @@ internal static class CombatBugReportExporter
         }).GetAwaiter().GetResult();
     }
 
-    internal static void ConfirmWorldline(string anchorId, string candidateId, long sequence,
+    internal static bool ConfirmWorldline(string anchorId, string candidateId, long sequence,
         WorldlineWitnessKind kind, int anchorRootTurn, int candidateRootTurn,
         WorldlineValue anchor, WorldlineValue candidate)
     {
         if (_currentSession is not { } session)
-            return;
-        bool confirmed = QueueBackground(() =>
         {
-            if (session.WorldlineAnchorId != anchorId || session.Recording is not { IncompleteReason: null }
-                || FindWorldlineCheckpoint(session, anchorId) is not { EventCursor: long anchorCursor }
-                || FindWorldlineCheckpoint(session, candidateId) is not
-                    { EventCursor: long candidateCursor } checkpoint
-                || sequence < anchorCursor || sequence >= candidateCursor
-                || (kind == WorldlineWitnessKind.ReSearch && !checkpoint.Searchable)
-                || (kind == WorldlineWitnessKind.CombatVictory && checkpoint.Label != "worldline_pre_end"))
-                return false;
+            Entry.Logger.Info($"[CombatSolver/Worldline] skip stage=exporter reason=no_current_session kind={kind}");
+            return false;
+        }
+        (bool confirmed, string? rejectReason) = QueueBackground(() =>
+        {
+            if (session.WorldlineAnchorId != anchorId)
+                return (false, "anchor_id_mismatch");
+            if (session.Recording is not { IncompleteReason: null })
+                return (false, "unclean_recording");
+            if (FindWorldlineCheckpoint(session, anchorId) is not { EventCursor: long anchorCursor })
+                return (false, "missing_anchor_checkpoint");
+            if (FindWorldlineCheckpoint(session, candidateId) is not { EventCursor: long candidateCursor } checkpoint)
+                return (false, "missing_candidate_checkpoint");
+            if (sequence < anchorCursor || sequence >= candidateCursor)
+                return (false, $"divergence_cursor_out_of_range({sequence}<{anchorCursor}..{candidateCursor})");
+            if (kind == WorldlineWitnessKind.ReSearch && !checkpoint.Searchable)
+                return (false, "candidate_not_searchable");
+            if (kind == WorldlineWitnessKind.CombatVictory && checkpoint.Label != "worldline_pre_end")
+                return (false, $"candidate_label_mismatch({checkpoint.Label})");
             WorldlineWitness witness = new(session.SessionId, anchorId, candidateId, sequence, kind,
                 anchorRootTurn, candidateRootTurn, anchor, candidate);
             session.Worldline = witness;
-            return true;
+            return (true, (string?)null);
         }).GetAwaiter().GetResult();
-        if (confirmed)
-            SolverController.RecordBetterWorldline();
+        if (!confirmed)
+        {
+            Entry.Logger.Info(
+                $"[CombatSolver/Worldline] skip stage=exporter reason={rejectReason} kind={kind} " +
+                $"anchor={anchorId} candidate={candidateId} seq={sequence}");
+            return false;
+        }
+        SolverController.RecordBetterWorldline();
+        return true;
     }
 
     private static ForensicCheckpoint? FindWorldlineCheckpoint(ForensicSession session, string id)
@@ -424,32 +452,36 @@ internal static class CombatBugReportExporter
         string routeText = DescribeRoute(result);
         string exportContextJson = CaptureExportContext(state);
         string reportId = submissionId ?? Guid.NewGuid().ToString("N");
-        string reportJson = CombatBugReportMetadata.Serialize(reportId, playerDescription,
-            (_currentSession ?? _lastSession)?.ReportCombat,
-            SolverController.CaptureBugReportClassificationForExport(), SelectedWorldline);
-        string environmentJson = JsonSerializer.Serialize(new
-        {
-            schemaVersion = 2,
-            capturedAt = DateTimeOffset.Now,
-            modVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(),
-            gameExecutable = Path.GetFileName(OS.GetExecutablePath()),
-            userDataDirectory = Path.GetFileName(OS.GetUserDataDir()),
-            os = System.Environment.OSVersion.ToString(),
-            processArchitecture = RuntimeInformation.ProcessArchitecture.ToString(),
-            framework = RuntimeInformation.FrameworkDescription,
-            loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies()
-                .Where(assembly => !assembly.IsDynamic)
-                .Select(assembly => new
-                {
-                    name = assembly.GetName().Name,
-                    version = assembly.GetName().Version?.ToString(),
-                })
-                .OrderBy(assembly => assembly.name, StringComparer.Ordinal)
-                .ToArray(),
-        }, JsonOptions);
+        DateTimeOffset capturedAt = DateTimeOffset.Now;
+        DateTimeOffset createdAtUtc = DateTimeOffset.UtcNow;
         ForensicSession? currentSession = _currentSession;
         ForensicSession? recentSession = _lastSession;
-        Task<RecordedCombatArchive>? recording = (currentSession ?? recentSession)?.Recording?.CaptureAsync();
+        ForensicSession? selectedSession = currentSession ?? recentSession;
+        CombatBugReportClassificationSnapshot classification = SolverController.CaptureBugReportClassificationForExport();
+        CombatExecutionStatsForBugReport executionStats = SolverController.CaptureCombatExecutionStatsForExport();
+        BugReportHostIdentity hostIdentity = CombatBugReportMetadata.CaptureHostIdentity();
+        WorldlineWitness? selectedWorldline = SelectedWorldline;
+        BugReportCombat? reportCombat = selectedSession?.ReportCombat;
+        if (reportCombat != null)
+        {
+            reportCombat = reportCombat with
+            {
+                ControlMode = executionStats.ControlMode,
+                EngineBackend = executionStats.EngineBackend ?? reportCombat.EngineBackend,
+            };
+        }
+        EnvironmentClassification initialEnvironment = CombatBugReportUploadPolicy.CaptureEnvironmentClassification(
+            executionStats.VanillaContentGatePassed,
+            forceRefresh: true);
+        bool includeDetailedSystemAssemblies = SolverSettings.Current.EnableDetailedDiagnosticLogs;
+        string? modAssemblyVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString();
+        string? gameExecutable = Path.GetFileName(OS.GetExecutablePath());
+        string? userDataDirName = Path.GetFileName(OS.GetUserDataDir());
+        string osVersion = System.Environment.OSVersion.ToString();
+        string frameworkDescription = RuntimeInformation.FrameworkDescription;
+        string? sessionSeed = state?.RunState.Rng.StringSeed ?? selectedSession?.Seed;
+        string? sessionId = reportCombat?.SessionId ?? selectedSession?.SessionId;
+        Task<RecordedCombatArchive>? recording = selectedSession?.Recording?.CaptureAsync();
         Task<CombatLogArchive> diagnosticLogs = Entry.Logger.Journal.CaptureAsync();
         Task<ForensicArchiveBundle> forensicsTask = QueueBackground(
             () => CaptureForensicBundle(currentSession, recentSession, recording?.GetAwaiter().GetResult()));
@@ -471,6 +503,105 @@ internal static class CombatBugReportExporter
         return Task.Run(async () =>
         {
             ForensicArchiveBundle forensics = await forensicsTask.ConfigureAwait(false);
+            CombatLogArchive logs = await diagnosticLogs.ConfigureAwait(false);
+            RecordedCombatArchive? selectedRecording = (forensics.Current ?? forensics.Recent)?.Recording;
+            EnvironmentClassification finalEnvironment = ReconcileEnvironmentWithRecording(
+                initialEnvironment,
+                selectedRecording?.Origin.ModelIdHash);
+
+            int solverActionCount = Math.Max(
+                executionStats.SolverActionCount,
+                selectedRecording?.InputOrigins.GetValueOrDefault("solver") ?? 0);
+            int playerActionCount = Math.Max(
+                executionStats.PlayerActionCount,
+                selectedRecording?.InputOrigins.GetValueOrDefault("player") ?? 0);
+            int systemActionCount = Math.Max(
+                executionStats.SystemActionCount,
+                selectedRecording?.InputOrigins.GetValueOrDefault("system") ?? 0);
+            bool? recordingComplete = selectedRecording == null
+                ? null
+                : selectedRecording.IncompleteReason == null && !forensics.DiagnosticOnly;
+
+            BugReportTriageBlock triageBlock = LoadedAssemblyClassifier.BuildReportTriageBlock(
+                finalEnvironment,
+                executionStats.SolverDeployCount,
+                solverActionCount,
+                playerActionCount,
+                recordingComplete);
+            string reportJson = CombatBugReportMetadata.SerializeWithIdentity(
+                reportId,
+                playerDescription,
+                reportCombat,
+                classification,
+                hostIdentity,
+                selectedWorldline,
+                triageBlock,
+                createdAtUtc);
+            string environmentJson = LoadedAssemblyClassifier.SerializeEnvironmentV3Json(
+                finalEnvironment,
+                capturedAt,
+                modAssemblyVersion,
+                gameExecutable,
+                userDataDirName,
+                osVersion,
+                frameworkDescription,
+                includeDetailedSystemAssemblies);
+
+            WorldlineWitness? matchedWorldline = selectedWorldline != null
+                && selectedWorldline.SessionId == reportCombat?.SessionId
+                    ? selectedWorldline
+                    : null;
+            long? worldlineDeltaCenti = matchedWorldline == null
+                ? null
+                : matchedWorldline.Candidate.NetValueCenti - matchedWorldline.Anchor.NetValueCenti;
+            string? worldlineVerdict = worldlineDeltaCenti == null
+                ? null
+                : worldlineDeltaCenti.Value > 0 ? "Improved" : "ResourceTrade";
+            TriageFirstError? firstError = LoadedAssemblyClassifier.ExtractFirstErrorFromJsonLines(
+                logs.Events.JsonLines,
+                forensics.FirstErrorRootId);
+            string triageSummaryJson = LoadedAssemblyClassifier.SerializeTriageSummaryJson(
+                new TriageSummaryInput(
+                    ReportId: reportId,
+                    CreatedAt: createdAtUtc,
+                    ModVersion: hostIdentity.ModVersion,
+                    GameVersion: selectedRecording?.Origin.GameVersion ?? hostIdentity.GameVersion,
+                    GameCommit: selectedRecording?.Origin.GameCommit ?? hostIdentity.GameCommit,
+                    SessionId: sessionId,
+                    CharacterId: reportCombat?.CharacterId,
+                    EncounterId: reportCombat?.EncounterId ?? selectedSession?.EncounterId,
+                    EncounterType: reportCombat?.EncounterType ?? selectedSession?.EncounterType,
+                    GameMode: reportCombat?.GameMode,
+                    Ascension: reportCombat?.Ascension,
+                    Act: reportCombat?.Act,
+                    Floor: reportCombat?.Floor,
+                    Seed: sessionSeed,
+                    ControlMode: reportCombat?.ControlMode ?? executionStats.ControlMode,
+                    Environment: finalEnvironment,
+                    EngineBackend: reportCombat?.EngineBackend ?? executionStats.EngineBackend,
+                    SearchesStarted: executionStats.SearchesStarted,
+                    ContinuationsReused: executionStats.ContinuationsReused,
+                    RoutesRestored: executionStats.RoutesRestored,
+                    SolverDeployCount: executionStats.SolverDeployCount,
+                    LastSolverDeployedTurn: executionStats.LastSolverDeployedTurn,
+                    PlayerActionCount: playerActionCount,
+                    SolverActionCount: solverActionCount,
+                    SystemActionCount: systemActionCount,
+                    RecordingComplete: recordingComplete,
+                    RecordingIncompleteReason: selectedRecording?.IncompleteReason,
+                    DefaultCheckpointId: forensics.DefaultCheckpointId,
+                    StateMismatchReplans: classification.StateMismatchReplans,
+                    DeploymentDriftReplans: classification.DeploymentDriftReplans,
+                    ContinuationMissingReplans: classification.ContinuationMissingReplans,
+                    PlanExhaustedReplans: classification.PlanExhaustedReplans,
+                    ManualDivergenceReplans: classification.ManualDivergenceReplans,
+                    IssueKinds: classification.Issues.Select(static issue => issue.Kind.ToString()).ToArray(),
+                    PrimaryIssueSummary: CombatBugReportDescription.BuildPrimaryIssueSummary(classification),
+                    WorldlineVerdict: worldlineVerdict,
+                    WorldlineDeltaCenti: worldlineDeltaCenti,
+                    FirstError: firstError,
+                    PlayerHasNote: !string.IsNullOrWhiteSpace(playerDescription)));
+
             return WriteArchive(
                 path,
                 userDataDirectory,
@@ -481,10 +612,33 @@ internal static class CombatBugReportExporter
                 settingsJson,
                 exportContextJson,
                 reportJson,
+                triageSummaryJson,
                 environmentJson,
                 forensics,
-                await diagnosticLogs.ConfigureAwait(false));
+                logs);
         });
+    }
+
+    private static EnvironmentClassification ReconcileEnvironmentWithRecording(
+        EnvironmentClassification environment,
+        uint? recordingModelIdHash)
+    {
+        if (recordingModelIdHash is not > 0u || recordingModelIdHash == environment.ModelIdHash)
+            return environment;
+        bool? matchesVanilla = environment.ExpectedVanillaModelIdHash is uint expected
+            ? recordingModelIdHash.Value == expected
+            : environment.ModelHashMatchesVanilla;
+        string[] flags = matchesVanilla == false
+            && !environment.SuspiciousEnvFlags.Contains(LoadedAssemblyClassifier.FlagModelHashMismatch, StringComparer.Ordinal)
+                ? [.. environment.SuspiciousEnvFlags.Append(LoadedAssemblyClassifier.FlagModelHashMismatch)
+                    .OrderBy(static item => item, StringComparer.Ordinal)]
+                : environment.SuspiciousEnvFlags;
+        return environment with
+        {
+            ModelIdHash = recordingModelIdHash,
+            ModelHashMatchesVanilla = matchesVanilla,
+            SuspiciousEnvFlags = flags,
+        };
     }
 
     private static string WriteArchive(
@@ -497,6 +651,7 @@ internal static class CombatBugReportExporter
         string settingsJson,
         string exportContextJson,
         string reportJson,
+        string triageSummaryJson,
         string environmentJson,
         ForensicArchiveBundle forensics,
         CombatLogArchive diagnosticLogs)
@@ -515,6 +670,7 @@ internal static class CombatBugReportExporter
         AddText(archive, "diagnostics/settings.json", settingsJson);
         AddText(archive, "diagnostics/export-context.json", exportContextJson);
         AddText(archive, CombatBugReportMetadata.EntryPath, reportJson);
+        AddText(archive, CombatBugReportMetadata.TriageSummaryEntryPath, triageSummaryJson);
         AddText(archive, "diagnostics/environment.json", environmentJson);
         AddText(archive, "replay/manifest.json", forensics.ManifestJson);
         AddText(archive, "replay/checkpoint.json", forensics.CheckpointJson);
@@ -524,7 +680,7 @@ internal static class CombatBugReportExporter
             archive,
             "README.txt",
             "此问题包由 CombatSolver 设置页导出。\n" +
-            "report.json 是问题包身份与筛选元数据；diagnostics 保存环境与文字诊断；replay 保存检查点索引、战斗录制与恢复材料。\n" +
+            "report.json 是问题包身份与筛选元数据；triage-summary.json 是单条目机器可读预筛摘要；diagnostics 保存环境与文字诊断；replay 保存检查点索引、战斗录制与恢复材料。\n" +
             "当前战斗保存详细记录；离开战斗后仍可提交最近一场，进入下一场后历史战斗只保留摘要。归档保留最近关键的 6 个检查点和完整已记录输入。\n" +
             "CombatSolver 独立日志位于 diagnostics/logs，按大小分片；index.json 标明记录范围、截断或写盘错误。包不包含 Godot 全局日志。提交时冻结日志前缀，后续战斗不会改变此包。\n" +
             "新包通过 recording 中的真实战前存档与原生动作、选择事件恢复；replay-state 和 native-state 用于独立对账。反射诊断字段存在显式截断时不能作为完整恢复材料。\n" +
@@ -682,26 +838,23 @@ internal static class CombatBugReportExporter
         }
         if (result != null)
         {
-            object resultRecord = new
-            {
-                checkpointId = session.SearchRootId,
-                eventCursor = session.Recording?.EventCursor,
-                scope = result.ResultScope,
-                result.StartTurnNumber, result.BattleHpLostSoFar, result.ProjectedBattleHpLost,
-                result.CombatEndedTurn, result.DeathTurn, result.BoundaryReason,
-                result.PotionCount, result.BattlePotionsUsedSoFar,
-                plannedActions = result.BestNode.Actions.ToArray(),
-                turnSetupChoices = result.TurnSetupChoices.ToArray(),
-            };
+            object resultRecord = BuildSearchResultRecord(session, label, result);
             _ = QueueBackground(() =>
             {
                 byte[] serialized = JsonSerializer.SerializeToUtf8Bytes(resultRecord, JsonOptions);
-                if (session.SearchResults.Count >= 2048 || session.SearchResultBytes + serialized.Length > 8L * 1024 * 1024)
-                    RegisterBackgroundFailure(session, label, new InvalidDataException("search_result_log_limit"));
-                else
+                bool wasTruncated = session.SearchResultsTruncated;
+                if (!TryAppendSearchResultRecord(
+                        session.SearchResults,
+                        ref session.SearchResultBytes,
+                        ref session.SearchResultsTruncated,
+                        ref session.SearchResultsDroppedCount,
+                        serialized)
+                    && !wasTruncated)
                 {
-                    session.SearchResults.Add(JsonNode.Parse(serialized)!);
-                    session.SearchResultBytes += serialized.Length;
+                    Entry.Logger.Warn(
+                        $"[CombatSolver/Test] BUG_REPORT_SEARCH_RESULT_LOG_TRUNCATED " +
+                        $"label={label} count={session.SearchResults.Count} bytes={session.SearchResultBytes} " +
+                        $"next_bytes={serialized.Length} limit={MaximumSearchResultBytes}");
                 }
                 return true;
             });
@@ -1077,6 +1230,8 @@ internal static class CombatBugReportExporter
             diagnosticOnly = backgroundErrors.Count > 0 || recording?.IncompleteReason != null,
             captureErrors = backgroundErrors.Select(error => error.ToString()).ToArray(),
             droppedCaptureErrors = selectedSession?.DroppedCaptureErrors,
+            searchResultsTruncated = selectedSession?.SearchResultsTruncated ?? false,
+            searchResultsDroppedCount = selectedSession?.SearchResultsDroppedCount ?? 0,
             currentSessionId = current?.SessionId,
             recentSessionId = recent?.SessionId,
             currentEncounterId = current?.EncounterId,
@@ -1097,20 +1252,24 @@ internal static class CombatBugReportExporter
                 ? "recent"
                 : null;
         ForensicArchiveCheckpoint? selectedCheckpoint = selected?.Checkpoints.LastOrDefault(item => item.Searchable);
+        bool diagnosticOnly = backgroundErrors.Count > 0 || recording?.IncompleteReason != null;
+        string? defaultCheckpointId = selectedCheckpoint == null ? null : $"{selected!.SessionId}:{selectedCheckpoint.Sequence}";
         string checkpointJson = JsonSerializer.Serialize(new
         {
             schemaVersion = 2,
             bundleId = Guid.NewGuid().ToString("N"),
-            diagnosticOnly = backgroundErrors.Count > 0 || recording?.IncompleteReason != null,
+            diagnosticOnly,
             captureErrors = backgroundErrors.Select(error => error.Message).ToArray(),
             sessionId = selected?.SessionId,
             available = selectedCheckpoint != null,
             slot = selectedSlot,
-            defaultCheckpointId = selectedCheckpoint == null ? null : $"{selected!.SessionId}:{selectedCheckpoint.Sequence}",
+            defaultCheckpointId,
             combatStartCheckpointId = CheckpointIdForLabel(selected, "combat_start"),
             combatEndCheckpointId = CheckpointIdForLabel(selected, "combat_end"),
             searchPolicies = selected?.SearchPolicies,
             searchResults = selected?.SearchResults,
+            searchResultsTruncated = selected?.SearchResultsTruncated ?? false,
+            searchResultsDroppedCount = selected?.SearchResultsDroppedCount ?? 0,
             collection = selectedSession == null ? null : new
             {
                 checkpointCount = selectedSession.CaptureCount,
@@ -1159,7 +1318,14 @@ internal static class CombatBugReportExporter
                 runStatePath = $"replay/{selectedSlot}/run-state/{Path.GetFileNameWithoutExtension(item.Name)}.save",
             }).ToArray(),
         }, JsonOptions);
-        return new ForensicArchiveBundle(manifest, checkpointJson, current, recent);
+        return new ForensicArchiveBundle(
+            manifest,
+            checkpointJson,
+            current,
+            recent,
+            diagnosticOnly,
+            defaultCheckpointId,
+            selectedSession?.FirstErrorRootId);
     }
 
     private static ForensicArchiveSession? CaptureForensicSession(ForensicSession? session, RecordedCombatArchive? recording)
@@ -1223,7 +1389,189 @@ internal static class CombatBugReportExporter
             session.ReplanAudit,
             recording,
             session.SearchPolicies.ToArray(),
-            session.SearchResults.ToArray());
+            session.SearchResults.ToArray(),
+            session.SearchResultsTruncated,
+            session.SearchResultsDroppedCount);
+    }
+
+    private static object BuildSearchResultRecord(ForensicSession session, string label, SolverResult result)
+    {
+        string planHash = ComputePlanHash(result.BestNode.Actions, result.TurnSetupChoices);
+        bool isReusedEvent = string.Equals(label, "search_reused", StringComparison.Ordinal) || result.WasReused;
+        bool isDuplicateReference = !isReusedEvent
+            && (label.StartsWith("search_request_", StringComparison.Ordinal)
+                || string.Equals(label, "export_clicked", StringComparison.Ordinal))
+            && string.Equals(planHash, session.LastFullSearchResultPlanHash, StringComparison.Ordinal);
+
+        if (isReusedEvent)
+        {
+            if (string.Equals(label, "search_reused", StringComparison.Ordinal))
+                session.SearchReusedCount++;
+            return BuildCompactSearchResultRecord(
+                checkpointId: session.SearchRootId,
+                label: label,
+                eventCursor: session.Recording?.EventCursor,
+                result: result,
+                planHash: planHash,
+                reused: true,
+                reusedCount: session.SearchReusedCount,
+                referencedCheckpointId: session.LastFullSearchResultCheckpointId ?? session.LastCompletedSearchRootId);
+        }
+
+        if (isDuplicateReference)
+        {
+            return BuildCompactSearchResultRecord(
+                checkpointId: session.SearchRootId,
+                label: label,
+                eventCursor: session.Recording?.EventCursor,
+                result: result,
+                planHash: planHash,
+                reused: false,
+                reusedCount: session.SearchReusedCount,
+                referencedCheckpointId: session.LastFullSearchResultCheckpointId ?? session.LastCompletedSearchRootId);
+        }
+
+        session.LastFullSearchResultPlanHash = planHash;
+        session.LastFullSearchResultCheckpointId = session.SearchRootId;
+        return BuildFullSearchResultRecord(
+            checkpointId: session.SearchRootId,
+            label: label,
+            eventCursor: session.Recording?.EventCursor,
+            result: result,
+            planHash: planHash);
+    }
+
+    internal static object BuildFullSearchResultRecord(
+        string? checkpointId,
+        string label,
+        long? eventCursor,
+        SolverResult result,
+        string? planHash = null)
+        => new
+        {
+            checkpointId,
+            label,
+            eventCursor,
+            scope = result.ResultScope,
+            reused = false,
+            turnNumber = result.StartTurnNumber,
+            result.StartTurnNumber,
+            result.BattleHpLostSoFar,
+            result.ProjectedBattleHpLost,
+            result.CombatEndedTurn,
+            result.DeathTurn,
+            result.BoundaryReason,
+            result.PotionCount,
+            result.BattlePotionsUsedSoFar,
+            plannedActionCount = result.BestNode.Actions.Count,
+            turnSetupChoiceCount = result.TurnSetupChoices.Count,
+            planHash = planHash ?? ComputePlanHash(result.BestNode.Actions, result.TurnSetupChoices),
+            plannedActions = result.BestNode.Actions.ToArray(),
+            turnSetupChoices = result.TurnSetupChoices.ToArray(),
+        };
+
+    internal static object BuildCompactSearchResultRecord(
+        string? checkpointId,
+        string label,
+        long? eventCursor,
+        SolverResult result,
+        string? planHash,
+        bool reused,
+        int reusedCount,
+        string? referencedCheckpointId)
+        => new
+        {
+            checkpointId,
+            label,
+            eventCursor,
+            scope = result.ResultScope,
+            reused,
+            reusedCount,
+            reusedFromCheckpointId = referencedCheckpointId,
+            reusedFromTurn = result.ReusedFromTurn,
+            turnNumber = result.StartTurnNumber,
+            result.StartTurnNumber,
+            result.BattleHpLostSoFar,
+            result.ProjectedBattleHpLost,
+            result.CombatEndedTurn,
+            result.DeathTurn,
+            result.BoundaryReason,
+            result.PotionCount,
+            result.BattlePotionsUsedSoFar,
+            plannedActionCount = result.BestNode.Actions.Count,
+            turnSetupChoiceCount = result.TurnSetupChoices.Count,
+            planHash = planHash ?? ComputePlanHash(result.BestNode.Actions, result.TurnSetupChoices),
+        };
+
+    internal static bool TryAppendSearchResultRecord(
+        List<object> entries,
+        ref long totalBytes,
+        ref bool truncated,
+        ref int droppedCount,
+        byte[] serialized,
+        int maxEntries = MaximumSearchResultEntries,
+        long maxBytes = MaximumSearchResultBytes)
+    {
+        if (truncated
+            || entries.Count >= maxEntries
+            || totalBytes + serialized.Length > maxBytes)
+        {
+            truncated = true;
+            droppedCount++;
+            return false;
+        }
+        entries.Add(JsonNode.Parse(serialized)!);
+        totalBytes += serialized.Length;
+        return true;
+    }
+
+    internal static string ComputePlanHash(
+        IReadOnlyList<PlanAction> actions,
+        IReadOnlyList<PlanCardChoice>? turnSetupChoices = null)
+    {
+        ulong hash = 14695981039346656037UL;
+        static ulong Mix(ulong h, ulong value) => (h ^ value) * 1099511628211UL;
+        static ulong MixString(ulong h, string? text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return Mix(h, 0UL);
+            for (int i = 0; i < text.Length; i++)
+                h = Mix(h, text[i]);
+            return Mix(h, (ulong)text.Length);
+        }
+
+        hash = Mix(hash, (ulong)actions.Count);
+        for (int i = 0; i < actions.Count; i++)
+        {
+            PlanAction action = actions[i];
+            hash = Mix(hash, (ulong)(int)action.Kind);
+            hash = Mix(hash, unchecked((ulong)action.Turn));
+            hash = MixString(hash, action.CardId);
+            hash = Mix(hash, unchecked((ulong)action.CardUpgradeLevel));
+            hash = Mix(hash, unchecked((ulong)action.CardOccurrence));
+            hash = Mix(hash, unchecked((ulong)action.PotionSlot));
+            hash = MixString(hash, action.PotionId);
+            hash = Mix(hash, unchecked((ulong)action.TargetIndex));
+        }
+
+        int setupCount = turnSetupChoices?.Count ?? 0;
+        hash = Mix(hash, (ulong)setupCount);
+        if (turnSetupChoices != null)
+        {
+            for (int i = 0; i < turnSetupChoices.Count; i++)
+            {
+                PlanCardChoice choice = turnSetupChoices[i];
+                hash = Mix(hash, (ulong)(int)choice.Effect);
+                hash = MixString(hash, choice.SourceId);
+                hash = Mix(hash, (ulong)choice.Cards.Count);
+                for (int j = 0; j < choice.Cards.Count; j++)
+                {
+                    hash = MixString(hash, choice.Cards[j].CardId);
+                    hash = Mix(hash, unchecked((ulong)choice.Cards[j].UpgradeLevel));
+                }
+            }
+        }
+        return hash.ToString("x16");
     }
 
     private static string CaptureExportContext(CombatState? state)

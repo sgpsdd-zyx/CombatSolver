@@ -271,6 +271,7 @@ internal sealed record CachedContinuation(
 internal sealed class SolverResult
 {
     public bool IsMultiplayerAdvice { get; internal set; }
+    public bool AdvisoryLastSurvivor { get; internal set; }
     public int AdvisoryHorizon { get; internal set; }
     public int AdvisoryTimeBudgetMilliseconds { get; internal set; }
     public int AdvisoryNodeBudget { get; internal set; }

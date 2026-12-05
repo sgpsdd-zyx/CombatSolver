@@ -74,6 +74,8 @@ internal sealed record SolverOverlaySnapshot(
     bool HasRisk,
     string? SearchLimitWarningText)
 {
+    public bool IsMultiplayerAdvice { get; init; }
+    public int DisplayedTurnCount => IsMultiplayerAdvice ? Turns.Count : Math.Min(Turns.Count, SolverWeights.UiTurnRows);
     public string? UnrecoveredLootText { get; init; }
     public string? StatusContextText { get; init; }
     internal static (int ProjectedLoss, int TotalRecovered) BattleHpTotalsForDisplay(
@@ -293,7 +295,7 @@ internal sealed record SolverOverlaySnapshot(
             || unmirrored.Count > 0
             || compensated.Count > 0;
         string confidence = ConfidenceText(result);
-        if (result.IsMultiplayerAdvice)
+        if (result.IsMultiplayerAdvice && !result.AdvisoryLastSurvivor)
             confidence = SolverText.Get("队友不主动行动的条件预测");
         bool isEventDefeat = result.BoundaryReason == SearchBoundaryReason.EventDefeat;
         SolverOverlayTone statusTone = pendingTurnSetup
@@ -333,7 +335,11 @@ internal sealed record SolverOverlaySnapshot(
                 summaryText += "\n" + (result.AdvisoryComparisonCycles > 0
                     ? SolverText.Format($"选路比较范围：第 {result.AdvisoryComparisonCycles} 个敌方周期")
                     : SolverText.Get("尚未完成首个敌方周期，当前建议缺少完整受击评估。"));
-            if (result.AdvisoryObjective is { } objective)
+            if (result.AdvisoryLastSurvivor)
+                summaryText += "\n" + SolverText.Get(result.CombatEndedTurn.HasValue
+                    ? "仅你存活，已列出直至清场的路线。"
+                    : "仅你存活，本次推演尚未找到清场路线。");
+            else if (result.AdvisoryObjective is { } objective)
             {
                 summaryText += "\n" + SolverText.Format($"本机阶段目标：{objective.TargetDamage} 点有效伤害，剩余 {objective.RemainingCycles} 个敌方周期；已付 {objective.PaidDamage}，方案预计 {result.AdvisoryPlannedContribution}。");
                 if (result.AdvisorySharedDamageCredit > 0)
@@ -410,6 +416,7 @@ internal sealed record SolverOverlaySnapshot(
                 ? SolverText.Format($"预测停止于：{(result.BoundaryReason == SearchBoundaryReason.UnsupportedEffect ? SolverText.Get("未支持的战斗效果") : BoundaryText(result.BoundaryReason, result.AdvisoryHorizon))}")
                 : BuildSearchLimitWarning(SearchBoundaryForDisplay(result)))
         {
+            IsMultiplayerAdvice = result.IsMultiplayerAdvice,
             StatusContextText = statusContextText,
             PendingTurnSetup = pendingTurnSetup,
             IsPreliminary = result.IsPreliminary,

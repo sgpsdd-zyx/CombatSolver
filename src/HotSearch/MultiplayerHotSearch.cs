@@ -20,6 +20,9 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
     private readonly MultiplayerSearchPolicy _advisor = policy.Multiplayer ?? throw new ArgumentException("Missing multiplayer policy.");
     private readonly MultiplayerContributionObjective _objective = policy.Multiplayer?.Objective ?? throw new ArgumentException("Missing stage objective.");
     private readonly HotTeamRoot _team = root.Team ?? throw new ArgumentException("Missing frozen team root.");
+    private readonly bool _lastSurvivor = root.MultiplayerObservation!.Participants is [var only]
+        && only == root.Team!.Members[root.Team.LocalIndex].NetId;
+    private int Horizon => _advisor.ResolveHorizon(_lastSurvivor, root.HotRoot.Rules.IsBossEncounter || root.IsActEndingBoss);
     private readonly int[] _initialSeatHp = root.Team!.Members.Select(member => member.Combat.RootState.Player.CurrentHp).ToArray();
     private readonly SolverSearchProfile _profile = policy.Multiplayer!.ResolveSearchProfile(policy);
     private readonly Stopwatch _clock = new();
@@ -51,8 +54,9 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
             ExpandedNodes = route.Expanded, TotalExpandedNodes = route.Expanded,
             TransitionCount = route.Transitions, TotalTransitionCount = route.Transitions,
             SearchedTurns = route.DeepestCycle, Elapsed = route.Elapsed, TotalSearchElapsed = route.Elapsed,
-            BoundaryReason = route.Best.WaitingForPeer && route.Advice == route.Best.Path ? SearchBoundaryReason.ExternalPlayerChoice
-                : route.DeepestCycle >= _advisor.Horizon ? SearchBoundaryReason.AdvisoryHorizon
+            BoundaryReason = route.Best.Current.SurvivingVictory ? SearchBoundaryReason.None
+                : route.Best.WaitingForPeer && route.Advice == route.Best.Path ? SearchBoundaryReason.ExternalPlayerChoice
+                : route.DeepestCycle >= Horizon ? SearchBoundaryReason.AdvisoryHorizon
                 : route.Expanded >= _profile.MaxExpandedNodes ? SearchBoundaryReason.NodeLimit
                 : route.Elapsed.TotalMilliseconds >= _profile.SoftTimeBudgetMilliseconds ? SearchBoundaryReason.TimeLimit
                 : SearchBoundaryReason.None,
@@ -61,17 +65,21 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
             in materialization, costs, trace.Select(step => step.Move.Action).ToArray(),
             trace.Select(step => step.Choices).ToArray(), default, in metrics,
             trace.Select(step => step.Move.Recipient).ToArray());
-        var value = AtDepth(route.Best, route.ComparisonCycle)?.Value ?? route.Best.Current;
         result.IsMultiplayerAdvice = true;
-        result.AdvisoryHorizon = _advisor.Horizon;
+        result.AdvisoryHorizon = Horizon;
         result.AdvisoryTimeBudgetMilliseconds = _profile.SoftTimeBudgetMilliseconds;
         result.AdvisoryNodeBudget = _profile.MaxExpandedNodes;
         result.AdvisoryComparisonCycles = route.ComparisonCycle;
-        result.AdvisoryObjective = _objective;
-        result.AdvisoryPlannedContribution = value.Progress;
-        result.AdvisorySharedDamageCredit = _advisor.CreditSharedDamage
-            ? (_objective.ObservedUnattributedDamage + (double)value.UnattributedDamage) / _objective.ParticipantCount : 0;
-        result.AdvisoryObjectiveWitness = value.MeetsStageObjective(_objective, route.ComparisonCycle);
+        result.AdvisoryLastSurvivor = _lastSurvivor;
+        if (!_lastSurvivor)
+        {
+            var value = AtDepth(route.Best, route.ComparisonCycle)?.Value ?? route.Best.Current;
+            result.AdvisoryObjective = _objective;
+            result.AdvisoryPlannedContribution = value.Progress;
+            result.AdvisorySharedDamageCredit = _advisor.CreditSharedDamage
+                ? (_objective.ObservedUnattributedDamage + (double)value.UnattributedDamage) / _objective.ParticipantCount : 0;
+            result.AdvisoryObjectiveWitness = value.MeetsStageObjective(_objective, route.ComparisonCycle);
+        }
         result.AdvisoryQuotaFrontierCount = route.FrontierSize;
         result.AdvisorySearchedEnemyCycles = route.DeepestCycle;
         result.ReplayedAdviceActions = _replayed;
@@ -110,9 +118,9 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
             starts = RetainForExpansion(starts);
             if (!starts.Contains(first)) starts.Insert(0, first);
         }
-        for (int cycle = 0; cycle < _advisor.Horizon && starts.Count > 0 && !Stopped; cycle++)
+        for (int cycle = 0; cycle < Horizon && starts.Count > 0 && !Stopped; cycle++)
         {
-            int layers = _advisor.RemainingCycleLayers(cycle);
+            int layers = Horizon - cycle;
             int allowance = Math.Max(starts.Count, (_profile.MaxExpandedNodes - _expanded) / layers);
             int endOfLayer = Math.Min(_profile.MaxExpandedNodes, _expanded + allowance);
             List<MultiplayerHotCandidate> frontier = starts, nextCycle = [];
@@ -131,7 +139,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
                         {
                             var facts = candidate.Current;
                             if (Eligible(candidate, required)) finals.Add(candidate);
-                            if (candidate.WaitingForPeer || facts.Won || facts.Dead || facts.Cycle >= _advisor.Horizon) continue;
+                            if (candidate.WaitingForPeer || facts.Won || facts.Dead || facts.Cycle >= Horizon) continue;
                             if (facts.Cycle > parent.Current.Cycle) nextCycle.Add(candidate);
                             else if (visited.Add((candidate.Branch.ComputeHash(), facts.LocalDamage, facts.TotalDamage,
                                 facts.UnattributedDamage, candidate.Cycles?.History, candidate.ForcedSlots, facts.Potions, facts.PotionCost)))
@@ -152,8 +160,8 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
             throw new InvalidOperationException("本次预算内没有找到符合用药要求的多人建议。");
         var best = finals[0];
         var observed = AtDepth(best, depth);
-        // Later conditional actions inform ranking. Only the selected stage is presented as advice.
-        var advice = SelectAdvice(best.Path, observed?.Path, required,
+        // Preserve the decisive action even when the win follows an enemy checkpoint.
+        var advice = _lastSurvivor || best.Current.SurvivingVictory ? best.Path : SelectAdvice(best.Path, observed?.Path, required,
             policy.PotionPolicy == SolverPotionPolicy.RequireAtLeastOne && previouslyUsedPotions == 0);
         return new(best, advice, depth, _deepest, _expanded, _transitions, finals.Count, _clock.Elapsed);
     }
@@ -316,9 +324,18 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
     private double Scored(MultiplayerPlanValue value) => _advisor.CreditSharedDamage
         ? _objective.SharedProgress(value.EnemyHp, value.LocalDamage, value.TotalDamage, value.UnattributedDamage) : value.Progress;
 
-    private double StageCost(MultiplayerPlanValue stage) =>
-        MultiplayerQuotaSelection.Cost(stage, _objective, root.InitialPlayerHp, root.InitialPlayerMaxHp, Scored(stage))
-        + 0.25 * root.InitialPlayerHp * stage.EnemyHp / Math.Max(1, root.MultiplayerObservation!.EnemyHp);
+    private double OngoingCost(MultiplayerPlanValue value)
+    {
+        int hp = root.InitialPlayerHp;
+        double remaining = (double)value.EnemyHp / Math.Max(1, root.MultiplayerObservation!.EnemyHp);
+        // With no living peer, every remaining enemy HP belongs to this fight's objective,
+        // regardless of who originally dealt damage or when the three-cycle ledger was opened.
+        double cost = _lastSurvivor
+            ? MultiplayerQuotaSelection.ResourceCost(value, _objective, hp, root.InitialPlayerMaxHp)
+                + hp * Math.Pow(Math.Clamp(remaining, 0, 2), 2)
+            : MultiplayerQuotaSelection.Cost(value, _objective, hp, root.InitialPlayerMaxHp, Scored(value));
+        return cost + 0.25 * hp * remaining;
+    }
 
     private (double Cost, double Uncapped) FinalCost(MultiplayerHotCandidate node, MultiplayerPlanValue stage)
     {
@@ -330,7 +347,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
             return (paid, paid);
         }
 
-        double cost = StageCost(stage);
+        double cost = OngoingCost(stage);
         var end = node.Current.Dead ? node.Current : node.Cycles?.Value;
         if (end is not { } tail || tail.Cycle < stage.Cycle || tail.Cycle == stage.Cycle && !tail.Dead)
             return (cost, cost);
@@ -349,6 +366,22 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
 
     internal List<MultiplayerHotCandidate> RetainFinal(List<MultiplayerHotCandidate> input, out int cycle)
     {
+        if (_lastSurvivor)
+        {
+            // No teammate can finish the encounter for us. Compare proven wins at the kill,
+            // then prefer the longest demonstrated survival when the budget only bought a prefix.
+            var survivors = input.OrderByDescending(n => n.Current.SurvivingVictory)
+                .ThenBy(n => n.Current.Dead)
+                .ThenByDescending(n => n.Current.SurvivingVictory ? 0 : n.Current.Cycle)
+                .ThenBy(n => n.Current.SurvivingVictory
+                    ? MultiplayerQuotaSelection.ResourceCost(n.Current, _objective, root.InitialPlayerHp, root.InitialPlayerMaxHp)
+                    : OngoingCost(n.Current))
+                .ThenBy(n => n.Current.Cycle).ThenBy(n => n.Current.EnemyHp).ThenBy(n => n.Actions)
+                .Take(_profile.BeamWidth * 4).ToList();
+            cycle = survivors.Count > 0 ? survivors[0].Current.Cycle : 0;
+            return survivors;
+        }
+
         int depth = cycle = input.Select(n => n.Current.Won ? _objective.RemainingCycles
             : Math.Min(_objective.RemainingCycles, n.Current.Cycle)).DefaultIfEmpty().Max();
         var ranked = input.Select(node =>
@@ -386,7 +419,7 @@ internal sealed class MultiplayerHotSearch(CombatRootSnapshot root, SearchPolicy
     internal List<MultiplayerHotCandidate> RetainForExpansion(List<MultiplayerHotCandidate> input)
     {
         if (input.Count <= _profile.BeamWidth) return input;
-        var ranked = input.OrderBy(n => n.Current.Dead).ThenBy(n => StageCost(n.Current)).ThenBy(n => n.Actions).ToArray();
+        var ranked = input.OrderBy(n => n.Current.Dead).ThenBy(n => OngoingCost(n.Current)).ThenBy(n => n.Actions).ToArray();
         var representatives = new List<MultiplayerHotCandidate>();
         var selected = new HashSet<MultiplayerHotCandidate>(ReferenceEqualityComparer.Instance);
         void Take(MultiplayerHotCandidate? n)

@@ -4,7 +4,7 @@ using MegaCrit.Sts2.Core.Entities.Potions;
 namespace CombatSolver;
 
 internal sealed record MultiplayerSearchPolicy(
-    int Horizon = 14,
+    int? Horizon = null,
     IReadOnlyList<IReadOnlyList<PlanAction>>? PreviousRoutes = null)
 {
     internal const int LongHorizonBudgetMultiplier = 2;
@@ -45,12 +45,13 @@ internal sealed record MultiplayerSearchPolicy(
         };
     }
 
-    public int RemainingCycleLayers(int completedEnemyCycles) => Math.Max(1, Horizon - completedEnemyCycles);
+    internal int ResolveHorizon(bool lastSurvivor, bool boss) =>
+        Horizon ?? (lastSurvivor ? (boss ? 40 : 28) : 14);
 
     public SearchPolicySnapshot Apply(SearchPolicySnapshot policy)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(Horizon, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(Horizon, 14);
+        if (Horizon is < 1 or > 14)
+            throw new ArgumentOutOfRangeException(nameof(Horizon), "An explicit cooperative window must be 1–14 cycles.");
         return policy with
         {
             Multiplayer = this,
