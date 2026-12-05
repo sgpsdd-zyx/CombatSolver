@@ -36,6 +36,7 @@ Combat Solver 是面向《杀戮尖塔 2》单人模式（标准 / 恐惧 / 极�
 ```text
 CombatSolver.dll
 CombatSolver.json
+CombatSolver.MemoryCleaner.exe
 LICENSE
 THIRD_PARTY_NOTICES.md
 rust-kernel/sts2_combat_rs.dll
