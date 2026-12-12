@@ -27,19 +27,17 @@ Combat Solver 是面向《杀戮尖塔 2》单人模式（标准 / 恐惧 / 极�
 
 运行要求（声明值以 [CombatSolver.json](CombatSolver.json) 为准）：
 
-- 《杀戮尖塔 2》最低 `0.114.0`（已完整适配 `0.114.0` 单人标准、恐惧与极速模式）
+- 《杀戮尖塔 2》`0.115.0` Beta（`public-beta`）。使用 `0.114.0` Beta 的玩家请选用[多人版 1.0.12](https://github.com/sgpsdd-zyx/CombatSolver/releases/tag/v1.0.12)
 - [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) `0.6.16` 或更高版本
 - 单人支持路线执行；多人支持手动请求建议，由玩家出牌并选择目标。
 
-本多人分支通过 GitHub Release 分发。下载本页上方的发布包，将包内文件解压放入游戏目录的 `mods/CombatSolver/`（当前战斗求解统一使用 C#，包内保留上游 Windows 组件）：
+从本页的 GitHub Release 下载多人版，将以下四个文件解压到游戏目录的 `mods/CombatSolver/`。
 
 ```text
 CombatSolver.dll
 CombatSolver.json
-CombatSolver.MemoryCleaner.exe
 LICENSE
 THIRD_PARTY_NOTICES.md
-rust-kernel/sts2_combat_rs.dll
 ```
 
 启用 RitsuLib 与 Combat Solver 后进入单人战斗，待发牌及回合开始效果结算完毕，覆盖层即自动开始计算。

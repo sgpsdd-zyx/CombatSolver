@@ -1,5 +1,6 @@
 # CombatSolver 测试入口历史记录
 
+- [多人 fork 1.1.2 合入官方 1.1.1 与游戏 0.115.0 验证](../strategy/upstream-111-merge-20261212.md) · [官方 1.1.0](../../releases/1.1.0-RELEASE_NOTES.md) · [官方 1.1.1](../../releases/1.1.1-RELEASE_NOTES.md)
 - [官方 1.0.9 合并与多人残局回放](../strategy/upstream-109-merge-20261204.md)
 - [多人 fork 1.0.9 保护队友与抽牌斩杀的四组回放](multiplayer-109-20261201.md)
 - [多人 fork 1.0.8 阶段后击杀原生回放与对照](multiplayer-108-20261201.md)

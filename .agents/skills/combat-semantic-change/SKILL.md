@@ -7,6 +7,7 @@ description: Modify card, power, relic, potion, orb, monster, death/summon, choi
 
 多人在 C# HotKernel 中按实际持有者冻结牌堆、箭槽、遗物、资源和活动状态。多人群攻按席位使用共享的伤害结果，先结算全部接收者，再派发受击事件并统一处理死亡。跨成员结算先对齐原生目标顺序、伤害来源与回合参与者，再用原生双人局面对照每个成员的状态。离线宿主的 `--verify-hot-team` 覆盖双愚者、反伤与额外回合。可见 Steam 禁止启动。
 
+- **单一 C# 内核真值**：战斗机制修复、硬错误/重算修复与新游戏版本适配统一在 C# `HotKernel` / `HotSearch` 内完成。
 
 修改战斗数值、结算顺序、选牌、随机源或跨回合机制时使用本指南。**先查 `.local/decompiled/` 核对原版行为，再改 `HotKernel`，并用 `OfflineSearchHarness` 做定向语义验证。**
 

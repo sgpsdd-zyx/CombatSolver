@@ -1,10 +1,12 @@
 # CombatSolver 测试入口
 
-多人离线入口为 `OfflineSearchHarness --verify-hot-team`。双人原生局面覆盖箭矢归属、群攻、队友额外回合、跨角色用药及本机选路。1.0.7 合并时的执行结果见[合并与验证记录](archive/strategy/upstream-106-preflight-20261201.md)。
+## 多人 fork 1.1.2 与游戏 0.115.0
 
-## 官方 1.0.9 与多人残局
+`OfflineSearchHarness --check-hot-layout` 第 20 组覆盖旋律重置、受击与「雕琢打击+」选牌。`--verify-hot-team` 检查双愚者、群攻、反伤、额外回合及选牌边界。`--verify-hot-team-powers` 对照跨成员能力复制。单人回放、离线组别及手动操作验证见[合并记录](archive/strategy/upstream-111-merge-20261212.md)。
 
-`--verify-hot-team-last-survivor` 逐步执行建议直到清场，并检查预算受限与队友复活的手动新根。附加 `boss` 参数检查首领战窗口。`--verify-hot-team-long-term` 对照队友尚可行动时的伤亡、用药与已找到的胜局。原生回放、单人内核和测试范围见[本轮记录](archive/strategy/upstream-109-merge-20261204.md)。
+## 多人残局与协作选路
+
+`--verify-hot-team-last-survivor` 逐步执行建议直到清场，并检查预算受限与队友复活的手动新根。附加 `boss` 参数检查首领战窗口。`--verify-hot-team-long-term` 对照队友尚可行动时的伤亡、用药与已找到的胜局。原生回放、单人内核和测试范围见[1.0.12 回放](archive/strategy/upstream-109-merge-20261204.md)。
 
 ## 官方 1.0.8 合并验证
 
@@ -44,14 +46,7 @@
 
 `--verify-strategy-policies`（5/5 suites、31/31 checks，含 Suite E `E0`–`E5` 偷窃遭遇端到端合同）、`--verify-hot-parity --dop 8`（Gate A 19/19、Gate B1 6 角色 246 步、Gate B2 DOP1==DOP8、Gate C `1,233,764 trans/s`, `0.0 B/step`）、`--check-hot-layout`、`--audit-hot-coverage`（0 gaps, 185/185）、发布安全门禁与 6/6 独立检查全绿记录见[历史卷 38](archive/testing/volume-38.md)。
 
-## 1.0.4 原生 Rust 并行战斗内核集成与审计加固
-
-Rust 工作区 Release 测试（`sts2-kernel` 14/14、`sts2-ffi` 10/10、`sts2-search` 29+35 全通过）、带 `sts2_combat_rs.dll` 的发布安全门禁、无 Cargo 托管回退构建、6/6 独立检查与 `--verify-hot-parity` / `--verify-strategy-policies`（25/25）全绿记录见[历史卷 37](archive/testing/volume-37.md)。
-
-```text
-./tools/testing/run-unattended-test.sh --verify-in-combat-rust-kernel-contract --cleanup-instance-on-exit
-pwsh -NoProfile -File tools\testing\run-unattended-test.ps1 -VerifyInCombatRustKernelContract -CleanupInstanceOnExit
-```
+旧版 1.0.4 原生内核与部署检查归入[历史卷 37](archive/testing/volume-37.md)。
 
 ## 1.0.3 STS2 v0.114.0 适配与安全加固
 

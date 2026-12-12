@@ -31,7 +31,7 @@ internal static class Program
             return MultiplayerQuotaContracts.Run();
         if (rawArgs.Length > 0 && rawArgs[0].StartsWith("--multiplayer-", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine("Legacy 0.113 fixtures require the v0.51.7 source. For 0.114 see the current multiplayer commands in --help and the game-hosted scenarios in docs/TEST_MATRIX.md.");
+            Console.Error.WriteLine("Legacy 0.113 fixtures require the v0.51.7 source. For 0.115 see the current multiplayer commands in --help and the game-hosted scenarios in docs/TEST_MATRIX.md.");
             return 2;
         }
         if (rawArgs is ["--bench-hot-team", _, _] or ["--bench-hot-team", _, _, "wide"])
@@ -58,6 +58,8 @@ internal static class Program
             return HotImportRegressionChecks.Run(rawArgs.Skip(1).ToArray());
         if (rawArgs.Length >= 1 && rawArgs[0] == "--verify-r5-harness")
             return R5HarnessRegressionChecks.Run(rawArgs.Skip(1).ToArray());
+        if (rawArgs.Length >= 1 && rawArgs[0] == "--verify-det-node-v1")
+            return DetNodeRegressionChecks.Run(rawArgs.Skip(1).ToArray());
         if (rawArgs.Length >= 1 && rawArgs[0] == "--verify-strategy-policies")
             return StrategyPolicyVerifier.Run(rawArgs.Skip(1).ToArray());
         if (rawArgs.Length >= 1 && rawArgs[0] == "--audit-hot-coverage")
@@ -416,7 +418,7 @@ internal sealed record HarnessOptions
           --check-hot-layout     校验 HotKernel 布局、Pack/Unpack、全字节翻转突变、RNG 与牌堆操作
           --verify-hot-parity    校验 Gate A(19根捕获)、Gate B(多回合自洽+DOP1/8确定性)、Gate C(微基准)
           --verify-strategy-policies  校验全部 11 项局外成长、成长搜索/忽略开关、卡遗物/肉块及 BrightestFlame 上限端到端策略
-          --audit-hot-coverage   Layer 1：枚举 0.114.0 全部单人实体与 HotKernel 覆盖及反射字段审计
+          --audit-hot-coverage   Layer 1：枚举 0.115.0 全部单人实体与 HotKernel 覆盖及反射字段审计
           --dump-high-risk-pool  高风险池审计：打印三档分级（Tier 0 Excluded / Tier 1 Moderate / Tier 2 UltraHighRisk）统计、按角色分布、Tier 0 全清单及高风险遗物/遭遇统计
           --fuzz-combat [...]    Layer 2：覆盖引导单人差分模糊（--fights N --seed S --phase all|sweep|synergy|high-risk[0%T0/80%T2/20%T1] --max-turns T --dump-dir PATH）
           --replay-fuzz <json>   Layer 2：确定性回放单条差分/崩溃最小复现包
@@ -426,6 +428,8 @@ internal sealed record HarnessOptions
           --replay-bundle <path> 纯 .NET 单包回放/锁步差分/部署审计（--lockstep-only --lockstep-actions --deploy --dump-diff PATH --no-rollout）
           --batch-bundles <dir|manifest.json>  单进程热启动批量问题包锁步/部署筛查（--lockstep-only|--deploy --skip-mod-mismatch --shard i/W --dop 4 --out PATH --out-jsonl PATH --dump-diff-dir DIR）
           --bench-player-corpus <manifest.json>  玩家击败求解器真实语料批量评测与记分板（--split all|dev|holdout --profile Medium --dop 8 --no-rollout --dump-outcomes PATH）
+          --eval-specs [...]     批量 JSONL 规格闭环评测（--specs PATH --out PATH --profile Medium --dop 1 --budget-ms 600000 --include-turn-setup）
+          --eval-stdio [...]     常驻 NDJSON stdio 规格闭环评测（--profile Medium --dop 1 --budget-ms 600000 --include-turn-setup）
           --compare-outcomes <base.json> <cand.json> [--out PATH] [--check-exact] [--gate]  成对 A/B 经济价值 V 与胜率/战损/延迟/可靠性对比
           --no-rollout           关闭 Stage 8C 回合边界 Rollout（单构建 A/B 开关）
           --stop-at-zero-loss    启用零战损达标停止政策

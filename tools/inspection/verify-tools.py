@@ -61,8 +61,6 @@ def main():
     if not errors and args.build:
         out=ROOT/'.local/tool-checks';out.mkdir(parents=True,exist_ok=True)
         for p in projects:
-            if os.name!='nt' and p.stem=='CombatSolver.MemoryCleaner':
-                print('WINDOWS_ONLY_BUILD_NOT_RUN '+str(p.relative_to(ROOT)));continue
             log=out/(p.stem+'.log')
             with log.open('w',encoding='utf-8') as stream:
                 result=subprocess.run(['dotnet','build',str(p),'-c','Release','-p:CopyModOnBuild=false'],cwd=ROOT,stdout=stream,stderr=subprocess.STDOUT)

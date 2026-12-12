@@ -74,16 +74,7 @@ for required_file in \
     src/Search/SearchPolicySnapshot.cs \
     src/Search/PotionValuationRegistry.cs \
     src/Engine/Common/PredictionUnsupportedException.cs \
-    src/Prediction/IncompatibleGameplayModException.cs \
-    src/Runtime/InCombatRustKernelBridge.cs \
-    src/Runtime/InCombatRustKernelContracts.cs \
-    src/Runtime/InCombatRustKernelEligibility.cs \
-    src/Runtime/InCombatRustKernelPolicyMapper.cs \
-    src/Runtime/InCombatRustKernelResultMaterializer.cs \
-    src/Runtime/InCombatSolverBackendState.cs \
-    tools/build/RustCombatKernel.targets \
-    rust/Cargo.toml \
-    rust/sts2-ffi/src/host_wire.rs; do
+    src/Prediction/IncompatibleGameplayModException.cs; do
     [[ -f "$repository_root/$required_file" ]] || violations+=("Core architecture file missing: $required_file")
 done
 
@@ -145,7 +136,6 @@ done < <(find "$repository_root/src" -type f -name '*.cs' | sort)
 require_text src/Runtime/CombatRootSnapshot.cs 'main thread' 'root snapshot main-thread boundary'
 require_text src/Runtime/CombatRootSnapshot.cs 'HotRootBuilder.BuildFromLive(' 'HotKernel root capture boundary'
 require_text src/Runtime/SolverController.cs 'HotSearchCoordinator.Solve(' 'HotSearch direct solve boundary'
-require_text src/Runtime/SolverController.cs 'InCombatRustKernelBridge.' 'RustKernel host bridge boundary'
 require_text src/HotSearch/HotPlanMaterializer.cs 'MaterializeFromSteps(' 'HotPlanMaterializer step replay boundary'
 require_text src/Runtime/SolverController.cs 'SolverOverlaySnapshot.' 'overlay snapshot projection boundary'
 for session_type in 'class SolverCombatSession' 'class SolverSearchSession' 'class SolverDeploymentSession'; do
@@ -243,13 +233,14 @@ require_text 'src/Runtime/SolverController.cs' 'Multiplayer advice cannot deploy
 require_text 'src/Runtime/MultiplayerTurnSetupCoordinator.cs' 'GameActionState.GatheringPlayerChoice' 'multiplayer manual advisor boundary'
 require_text 'src/HotSearch/MultiplayerHotSearch.cs' 'new MultiplayerHotStep(move, prefix, parent.Path)' 'multiplayer manual advisor boundary'
 require_text 'src/HotKernel/State/HotTeamRoot.cs' 'hash.MixUInt64(Root.Members[i].NetId)' 'multiplayer manual advisor boundary'
-require_text 'src/Runtime/SolverController.cs' 'rootSnapshot.IsMultiplayerAdvisor ? null : PrepareInCombatRustKernel' 'multiplayer manual advisor boundary'
+require_text 'src/Runtime/SolverController.cs' 'rootSnapshot.IsMultiplayerAdvisor ? null : SolvedRouteCache.CaptureHotKernel' 'multiplayer manual advisor boundary'
+require_text 'src/Runtime/SolverController.cs' 'rootSnapshot.IsMultiplayerAdvisor ? null : BeginLiveSearchProgress' 'multiplayer manual advisor boundary'
 require_text 'src/HotSearch/MultiplayerHotSearch.cs' 'AtDepth(route.Best, route.ComparisonCycle)' 'multiplayer manual advisor boundary'
 forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'HotRouteQuality.' 'single-player policy in multiplayer search'
 forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'HotPotionPolicy.ComputePotionSpendHp(' 'single-player policy in multiplayer search'
 forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'HotPotionPolicy.ComputePotionDefCost(' 'single-player policy in multiplayer search'
 forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'HotSearchCoordinator.Solve(' 'single-player policy in multiplayer search'
-forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'PrepareInCombatRustKernel(' 'single-player policy in multiplayer search'
+forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'BeginLiveSearchProgress(' 'single-player policy in multiplayer search'
 forbid_text 'src/HotSearch/MultiplayerHotSearch.cs' 'SolverController.' 'single-player policy in multiplayer search'
 
 if (( ${#violations[@]} > 0 )); then

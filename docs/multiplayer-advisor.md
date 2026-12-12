@@ -1,6 +1,6 @@
 # 多人军师
 
-本分支源码已合入官方 **1.0.9**（`e9774d02`），适配游戏 **0.114.0 Beta** 与 **RitsuLib 0.6.16+**。多人计算在托管战斗内核中冻结每位玩家的状态，队友的主动操作由本人决定。下载和公开状态见[版本索引](releases/README.md)，托管内核的原生对照见[1.0.7 合并记录](archive/strategy/upstream-106-preflight-20261201.md)，长线选路见[1.0.8 回放](archive/testing/multiplayer-108-20261201.md)，保护队友与抽牌斩杀见[1.0.9 回放](archive/testing/multiplayer-109-20261201.md)。
+本分支源码已合入官方 **1.1.1**（`4b70ef5f`），适配游戏 **0.115.0 Beta** 与 **RitsuLib 0.6.16+**。多人计算在托管战斗内核中冻结每位玩家的状态，队友的主动操作由本人决定。下载和公开状态见[版本索引](releases/README.md)，托管内核的原生对照见[1.0.7 合并记录](archive/strategy/upstream-106-preflight-20261201.md)，长线选路见[1.0.8 回放](archive/testing/multiplayer-108-20261201.md)，保护队友与抽牌斩杀见[1.0.9 回放](archive/testing/multiplayer-109-20261201.md)。
 
 有队友存活时使用三敌方周期的本机贡献目标、伤害/代价前沿与最长十四周期的条件续行。无来源实际伤害按阶段人数折算参与选路，个人贡献仍按真实归属。阶段目标的[实施依据](archive/strategy/multiplayer-cooperative-planning-20260922/implementation.md)与[伤害归属实验](archive/strategy/multiplayer-shared-damage-20260923/implementation.md)保留原始版本和结论范围。
 
@@ -56,7 +56,7 @@
 
 多名愚者向同一敌人射箭时，各自保留箭矢和拔箭所需的命中计数；本人的攻击或拔箭不推进队友的计数。同一玩家继续插箭沿用自己的状态，箭全部拔出后再次射中会建立新状态。[双愚者原生差分](archive/issues/multiplayer-arrows-20261114.md)覆盖该边界。
 
-0.114 的额外回合只消耗实际授予该回合的来源；其他效果授予额外回合时不会同时消耗佩尔之眼。多人按各自持有者保存来源，未参加队友额外回合不算作自己空过回合。仅队友参加的额外回合由模拟跨过，本机动作仍等到自己的可操作回合。额外回合的原生验证见[测试入口](TEST_MATRIX.md)。
+额外回合只消耗实际授予该回合的来源；其他效果授予额外回合时不会同时消耗佩尔之眼。多人按各自持有者保存来源，未参加队友额外回合不算作自己空过回合。仅队友参加的额外回合由模拟跨过，本机动作仍等到自己的可操作回合。额外回合的原生验证见[测试入口](TEST_MATRIX.md)。
 
 需要队友选择时明确停止在「等待队友选择」边界，包括向队友投掷需要选牌的药水；不替队友决定。未支持效果形成明确边界。玩家列表中的目标带编号，重复职业也能区分。
 
@@ -84,4 +84,4 @@
 
 ## 验证与历史
 
-本轮基线及验证范围见[官方 1.0.9 合并记录](archive/strategy/upstream-109-merge-20261204.md)与[测试入口](TEST_MATRIX.md)。旧版双愚者的首因和复现保存在[0.51.7 箭矢记录](archive/issues/multiplayer-arrows-20261114.md)。更早的阶段政策和验证见[历史说明](archive/multiplayer/advisor-history-through-0481.md)。
+本轮基线及验证范围见[官方 1.1.1 合并记录](archive/strategy/upstream-111-merge-20261212.md)与[测试入口](TEST_MATRIX.md)。旧版双愚者的首因和复现保存在[0.51.7 箭矢记录](archive/issues/multiplayer-arrows-20261114.md)。更早的阶段政策和验证见[历史说明](archive/multiplayer/advisor-history-through-0481.md)。

@@ -4,6 +4,7 @@
 
 ## 本 fork 历史
 
+- [多人 fork 1.1.2 合入官方 1.1.1 与游戏 0.115.0 验证](../strategy/upstream-111-merge-20261212.md)
 - [1.0.9 多人长线排序的六职业对照](../strategy/multiplayer-class-ranking-20261202/README.md)。
 - [截至 0.48.1 的实施与验证](advisor-history-through-0481.md)。
 - [本机玩家设计](CombatSolver_Multiplayer_Local_Player_Design.md)与[策略研究](CombatSolver_Multiplayer_Strategy_Research_and_Design.md)。

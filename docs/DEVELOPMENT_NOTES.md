@@ -1,5 +1,9 @@
 # CombatSolver 开发笔记
 
+## 多人 fork 1.1.2
+
+适配游戏 0.115.0 Beta。共享战斗结算合入新版旋律、选牌和受击规则。多人保留各成员的能力复制、金币归属与独立选路。单人直播的分房间时限与停搜设置只应用到单人。详见[合并与验证记录](archive/strategy/upstream-111-merge-20261212.md)和[中英更新说明](releases/1.1.2-RELEASE_NOTES.md)。
+
 ## 已发布的多人 fork 1.0.12
 
 1.0.12 合入官方 1.0.9，队友全部倒下后以存活清场为目标。多人协作和残局的区别见[多人指南](multiplayer-advisor.md)，单人分配修复与原生回放结果见[合并记录](archive/strategy/upstream-109-merge-20261204.md)。[发布凭证](releases/1.0.12-PUBLISH.md)
