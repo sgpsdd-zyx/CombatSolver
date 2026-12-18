@@ -368,6 +368,8 @@ StrategicEffectMirrors.Register<TYourPower>(requirements, evaluate, host);
 
 | 位置 | 症状 | 状态 |
 |---|---|---|
+| `HotRootBuilder` / `VanillaRootGate.CheckModelType` | 固定状态牌和衍生牌的预登记、卡名预热均跳过第三方类型。随机牌池先按本局规则筛选，再逐张检查来源。符合条件的第三方卡牌会以 `card_pool` 报告所属程序集并停止求解。忽略这样的候选会改变同一种子的抽取结果。 | 无公开放行入口，预热跳过不授予模拟资格 |
+| `HotKeywords.ToMask` | 未知的 `CardKeyword` 抛出 `PredictionUnsupportedException`，保留原始值。搜索准备失败时，后续问题包记录失败不会覆盖首个错误。 | 原版关键词封闭映射 |
 | `HotPlanMaterializer.ResolvePromptMetadata` / `NativeChoiceSession.IsUnorderedChoiceSourceId` | 「雕琢打击+」按可选手牌和选牌数量合并同一提示下的选择。隐式全选按实例集合核对，重复牌仍需对应各自的实例。第三方来源需要分别适配提示数量和顺序规则。 | 原版选牌特化，无公开登记入口 |
 | `PredictionCardCallbackAudit.Capture` | 稳定根检查 8 个无参卡牌通知、永久牌组/生成超集和暂时离堆的根所属实例；未知绑定、版本/布局或指定 Tracker 方法补丁使回复消费者退回无限界，Fork 仅共享原因。精确 Tracker 准入复用生命转发门槛，不能解释为其他 UI/未来回调安全 | 封闭拒绝门槛，无外部放行入口 |
 | `PredictionHealthCallbackAudit.Capture` | 稳定根检查生命事件、实际 Tracker 受众和 Ritsu 详情刷新，未知绑定/所检查补丁退回无限回复界；只共享原因，不持有 live 对象。保留原外层准入不是完整回复证书，未来注册和其他信号仍然未证明 | 封闭拒绝门槛，无外部放行入口 |

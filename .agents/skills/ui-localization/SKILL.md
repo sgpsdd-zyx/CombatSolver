@@ -17,6 +17,7 @@ description: 新增或修改 CombatSolver 玩家可见 UI 文案、胶囊附加�
 - 静态文案用 `SolverText.Get`，插值用 `SolverText.Format`。先翻译完整模板，再插入名称、数字和玩家输入；保留占位符及格式，不对最终拼接文本全局替换中文。
 - `SolverOverlaySnapshot.CaptureAction` 同时生成胶囊和悬停说明。显示新信息时检查标题、目标、击杀括号来源、遗物效果、药水类型、选牌及嵌套/空选择，避免只翻译一级标签。
 - 卡牌名称以 snapshot 的 `SolverActionTextIdentity` 中稳定 ID/升级为依据，由主线程 `SolverUiModelNames` 解析当前语言；不要重新直接显示 PlanAction.CardTitle 或从已翻译标题推断升级。已有胶囊通过 `SolverLocaleRefresh` 合并语言通知原位刷新，退出树后解除登记；新增显示字段同时考虑新投影和已存活控件。
+- `SolverDisplayNames.CardTitle` 只冻结原版牌名和升级格式，按等级直接格式化，保留特殊牌名。预热不访问第三方卡牌的标题或升级逻辑，切换语言时找不到名称则保留原文。延迟布局绑定发起请求的面板，保留滚动条宽度，超出四次的同帧调整推迟到下一帧。
 - 路线行复用须比较全部动作显示值与完整本地化身份，包括嵌套选择和遗物，不能只比较当前标题。整行构建成功后才发布可复用快照，失败半行不能复用。语言变化后Populate重新构造该行，状态页清空上一快照，部署高亮每次Populate重置；不影响Runtime的最新路线采用数据。语言通知每帧合并一次，但不能因最终语言与上次相同而跳过刷新——中途可能新建了控件。合同覆盖同帧往返、保留/替换控件、失败后重试、部署索引与退出树订阅清理。
 - `SolverRelicEffectText` 解析内置遗物摘要的紧凑语法。新增内置记录格式时同步中英显示与样本；第三方自定义摘要保留其原文。
 - 多人遗物显示保留 `PlanRelicEffect` 的持有者编号和本机标志，并投影到 `SolverRelicTextIdentity`；自己/队友前缀在 UI 翻译，不能拼进会被重新本地化的原始遗物标题。JSON、路线复用身份与存活胶囊语言切换都要保留归属，单人缺省字段维持旧显示。
@@ -36,7 +37,7 @@ Ctrl+F9 的会话内隐藏意图由 Overlay 独占，全部显示入口和新图
 
 ## 验证
 
-文案改动选择受影响的最小检查；扩展胶囊来源或格式时使用 `UI-LOCALIZATION` headless 合同，覆盖 eng/zhs/zht、模板占位符、名称冻结、附加标签与 tooltip 一致性。命令及已有证据见 `docs/TEST_MATRIX.md`。只更新本 skill 时检查 frontmatter、路径和职责，不启动游戏。
+文案改动选择受影响的最小检查。卡名用 `--verify-hot-import`，语言切换、遗物归属、行复用和部署高亮用 `ROUTE-ROW-REUSE`。旧 `UI-LOCALIZATION` 在当前执行器没有专用分支，不可将其普通战斗结果计作三语验证。扩展胶囊时按需补充 eng/zhs/zht、占位符、附加标签与 tooltip 一致性断言。入口见 `docs/TEST_MATRIX.md`。只更新本 skill 时检查 frontmatter、路径和职责，不启动游戏。
 
 名称缓存/刷新改动还覆盖同一已保存英文路线和存活控件的中文→英文→中文往返，含升级牌、嵌套选择、JSON 恢复、订阅清理和搜索状态保持。只在每种语言下重建控件不足以验证热切换。
 

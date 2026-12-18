@@ -1,5 +1,9 @@
 # CombatSolver 测试入口
 
+## 多人 fork 1.1.3 的卡名、卡池与路线面板
+
+`--check-hot-layout` 第 21、22 组检查未知关键词和第三方卡池的中英提示，`--verify-hot-import` 第 6 项检查卡名。用 [ROUTE-ROW-REUSE](../coverage/fixtures/ui/route-row-reuse.json) 和 [MULTIPLAYER-TOASTY-CONTROLS](../coverage/fixtures/scenarios/state/multiplayer-toasty-controls.json) 验证语言切换、遗物归属和建议行数。旧 `UI-LOCALIZATION` 请求在当前执行器中没有专用断言。结果和限制见[合并记录](archive/strategy/upstream-9df8983c-merge-20261218.md)。
+
 ## 多人 fork 1.1.2 与游戏 0.115.0
 
 `OfflineSearchHarness --check-hot-layout` 第 20 组覆盖旋律重置、受击与「雕琢打击+」选牌。`--verify-hot-team` 检查双愚者、群攻、反伤、额外回合及选牌边界。`--verify-hot-team-powers` 对照跨成员能力复制。单人回放、离线组别及手动操作验证见[合并记录](archive/strategy/upstream-111-merge-20261212.md)。

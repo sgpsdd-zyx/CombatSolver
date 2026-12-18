@@ -4,6 +4,7 @@
 
 ## 本 fork 历史
 
+- [多人版 1.1.3 合入官方主线修复，验证卡名、卡池与路线面板](../strategy/upstream-9df8983c-merge-20261218.md)
 - [多人 fork 1.1.2 合入官方 1.1.1 与游戏 0.115.0 验证](../strategy/upstream-111-merge-20261212.md)
 - [1.0.9 多人长线排序的六职业对照](../strategy/multiplayer-class-ranking-20261202/README.md)。
 - [截至 0.48.1 的实施与验证](advisor-history-through-0481.md)。

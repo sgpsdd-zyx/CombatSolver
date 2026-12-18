@@ -1,5 +1,6 @@
 # CombatSolver 开发笔记历史记录
 
+- [多人版 1.1.3 合入官方主线修复，验证卡名、卡池与路线面板](../strategy/upstream-9df8983c-merge-20261218.md)
 - [多人 fork 1.1.2 合入官方 1.1.1 与游戏 0.115.0 验证](../strategy/upstream-111-merge-20261212.md) · [官方 1.1.0](../../releases/1.1.0-RELEASE_NOTES.md) · [官方 1.1.1](../../releases/1.1.1-RELEASE_NOTES.md)
 - [官方 1.0.9 合并与多人残局回放](../strategy/upstream-109-merge-20261204.md)
 - [多人 fork 1.0.9 队友生命与抽牌铺垫](multiplayer-109-20261201.md)

@@ -66,6 +66,8 @@
 
 `SolverOverlaySnapshot.Capture` 是结果到展示的唯一投影边界，可读取 `SolverResult` 与显示元数据。`SolverOverlay`、`SolverRouteRow`、`SolverActionPill` 只渲染只读 `SolverOverlaySnapshot`，不得直接接触搜索内核、分支状态或从 `ModelDb` 重新解释路线。设置面板持有输入状态，Controller 负责政策冻结和续用失效；UI 文案同时维护中英双语。
 
+主线程由 `SolverDisplayNames` 捕获原版卡名、升级格式、多人目标编号和遗物归属。后台只读取冻结数据。语言切换时 `SolverUiModelNames` 按稳定 ID 和等级复用当前语言的格式，不执行卡牌升级。`SolverOverlay` 按面板实例调度延迟布局，每帧至多四次，`SolverRouteActionFlow` 和 `SolverLoopGroup` 负责行内测量与换行。
+
 ## 6. Testing
 
 源码按 [Testing 入口](../src/Testing/README.md) 组织，沿用主程序集与 `UnattendedTestRunner` partial 类型：

@@ -5,7 +5,7 @@
 | 入口 | 内容 |
 | --- | --- |
 | [架构](ARCHITECTURE.md) | 当前职责与状态所有权 |
-| [开发笔记](DEVELOPMENT_NOTES.md) | 当前未发布变化 |
+| [开发笔记](DEVELOPMENT_NOTES.md) | 开发变化与合并记录 |
 | [测试入口](TEST_MATRIX.md) | 当前证据与历史索引 |
 | [无人测试](HEADLESS_TESTING.md) | 原生、差分与部署方法 |
 | [检查点回放](CHECKPOINT_REPLAY.md) | 问题包恢复和批量回放 |
